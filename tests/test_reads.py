@@ -189,3 +189,44 @@ def test_dates_beat_a_dateless_official_claim(run: TestClient) -> None:
     assert item["source"] == "seed"
     # The superseded seed claim is history, not a competing claim.
     assert [o["source"] for o in item["other_claims"]] == ["quicket"]
+
+
+# Filters: tags, and check 4 (re-run) with changed_since
+
+
+def test_tags_match_any(december: TestClient) -> None:
+    items = feed(december, tags=["sport", "music"])
+    assert [i["edition_id"] for i in items] == [
+        "sonnet-nationals-2026",
+        "wild-whale-festival-2026",
+    ]
+    assert feed(december, tags=["arts"]) == []
+
+
+def test_rerun_changes_nothing_since_run_one(run: TestClient, clock) -> None:
+    dated = add_edition(run, "Sonnet Nationals", "2026", ["sport"])
+    dateless = add_edition(run, "Aardvark Fair", "2027")
+
+    def post_all(run_id: int, **dated_fields) -> None:
+        post_claim(run, dated, "quicket", run_id, start="2026-12-26", **dated_fields)
+        post_claim(run, dateless, "seed", run_id, precision="none")
+
+    post_all(1)
+    run_one = "2026-11-28T10:00:00Z"
+    assert len(feed(run)) == 2
+
+    clock("2026-12-05T10:00:00Z")
+    run_two = open_run(run)
+    post_all(run_two)
+    counts = run.patch(f"/runs/{run_two}", json={}).json()
+    assert (counts["new"], counts["changed"], counts["unchanged"]) == (0, 0, 2)
+    assert feed(run, changed_since=run_one) == []
+
+    clock("2026-12-12T10:00:00Z")
+    post_claim(run, dated, "quicket", run_two, start="2026-12-27")
+    post_claim(run, dateless, "allevents", run_two, precision="none")
+    changed = feed(run, changed_since=run_one)
+    assert [i["edition_id"] for i in changed] == ["sonnet-nationals-2026", "aardvark-fair-2027"]
+    assert feed(run, changed_since="2026-12-12T10:00:00Z") == []
+    # Any UTC offset is accepted: 11:00+02:00 is 09:00Z, before the change.
+    assert len(feed(run, changed_since="2026-12-12T11:00:00+02:00")) == 2
