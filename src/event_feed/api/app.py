@@ -434,12 +434,13 @@ def planner(
     to: str = "",
     tags: Annotated[list[Tag] | None, Query()] = None,
     changed_since: str = "",
+    view: str = "list",
 ) -> str:
     """The planner page: the feed as HTML, with the same filters as `GET /editions`."""
     trip_from, trip_to, since = _form_date(from_), _form_date(to), _form_date(changed_since)
     since_time = datetime.combine(since, time(), UTC) if since else None
     items = feed(trip_from, trip_to, tags or (), since_time)
-    return page.render(items, trip_from, trip_to, tags or [], since, all_tags=get_args(Tag))
+    return page.render(items, trip_from, trip_to, tags or [], since, view, all_tags=get_args(Tag))
 
 
 app.include_router(writes)
