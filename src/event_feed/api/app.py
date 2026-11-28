@@ -2,6 +2,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import unicodedata
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
@@ -26,9 +27,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Hermanus Event Feed", version="0.1.0", lifespan=lifespan)
 
 
+# Microseconds, so a changed_since cursor never lands in the same tick as a write.
+TIMESTAMP = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
 def now() -> str:
     """The server clock, as a UTC timestamp. Tests patch this."""
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime(TIMESTAMP)
 
 
 def slugify(text: str) -> str:
@@ -292,10 +297,18 @@ def create_event(body: EventIn) -> EventOut:
     with closing(db.connect()) as conn:
         if db.get_event(conn, event_id):
             raise HTTPException(409, f"event `{event_id}` already exists; use it")
-        with conn:
-            db.insert_event(
-                conn, event_id, body.name, now=now(), description=body.description, tags=body.tags
-            )
+        try:
+            with conn:
+                db.insert_event(
+                    conn,
+                    event_id,
+                    body.name,
+                    now=now(),
+                    description=body.description,
+                    tags=body.tags,
+                )
+        except sqlite3.IntegrityError:  # created by a concurrent request
+            raise HTTPException(409, f"event `{event_id}` already exists; use it") from None
         event = db.get_event(conn, event_id)
         return EventOut(**event | {"tags": json.loads(event["tags"])})
 
@@ -307,10 +320,20 @@ def create_edition(event_id: str, body: EditionIn) -> EditionOut:
     with closing(db.connect()) as conn:
         if db.get_event(conn, event_id) is None:
             raise HTTPException(404, f"no event `{event_id}`; create it with POST /events")
-        if db.get_edition(conn, edition_id):
+        existing = db.get_edition(conn, edition_id)
+        if existing and existing["event_id"] != event_id:
+            raise HTTPException(
+                409,
+                f"edition id `{edition_id}` is taken by an edition of event "
+                f"`{existing['event_id']}`; choose a different label",
+            )
+        if existing:
             raise HTTPException(409, f"edition `{edition_id}` already exists; use it")
-        with conn:
-            db.insert_edition(conn, edition_id, event_id, body.label, now=now())
+        try:
+            with conn:
+                db.insert_edition(conn, edition_id, event_id, body.label, now=now())
+        except sqlite3.IntegrityError:  # created by a concurrent request
+            raise HTTPException(409, f"edition `{edition_id}` already exists; use it") from None
         return EditionOut(**db.get_edition(conn, edition_id))
 
 
@@ -358,7 +381,7 @@ def feed(
     if changed_since:
         if changed_since.tzinfo is None:
             changed_since = changed_since.replace(tzinfo=UTC)
-        since = changed_since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        since = changed_since.astimezone(UTC).strftime(TIMESTAMP)
     with closing(db.connect()) as conn:
         editions = db.list_editions(conn, tags=tags, changed_since=since)
         claims = defaultdict(list)

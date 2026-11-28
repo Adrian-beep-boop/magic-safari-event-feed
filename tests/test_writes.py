@@ -47,15 +47,15 @@ def test_open_and_close_run(client: TestClient, clock) -> None:
     response = client.post("/runs", json={"runbook_version": "v1", "sources": ["quicket", "seed"]})
     assert response.status_code == 201
     run = response.json()
-    assert run["started_at"] == "2026-11-28T10:00:00Z"
+    assert run["started_at"] == "2026-11-28T10:00:00.000000Z"
     assert run["finished_at"] is None
     assert run["sources"] == ["quicket", "seed"]
     assert (run["new"], run["changed"], run["unchanged"]) == (0, 0, 0)
 
-    clock("2026-11-28T11:00:00Z")
+    clock("2026-11-28T11:00:00.000000Z")
     closed = client.patch(f"/runs/{run['id']}", json={"notes": "all sources read"})
     assert closed.status_code == 200
-    assert closed.json()["finished_at"] == "2026-11-28T11:00:00Z"
+    assert closed.json()["finished_at"] == "2026-11-28T11:00:00.000000Z"
     assert closed.json()["notes"] == "all sources read"
 
 
@@ -83,7 +83,7 @@ def test_create_event_and_edition_derive_slug_ids(client: TestClient) -> None:
         "id": "wild-whale-fete-dec-2026",
         "event_id": "wild-whale-fete",
         "label": "Dec 2026",
-        "created_at": "2026-11-28T10:00:00Z",
+        "created_at": "2026-11-28T10:00:00.000000Z",
     }
 
 
@@ -121,7 +121,7 @@ def test_new_claim(seeded: TestClient) -> None:
 
 def test_identical_claim_is_unchanged(seeded: TestClient, clock) -> None:
     seeded.post("/claims", json=claim())
-    clock("2026-12-05T10:00:00Z")
+    clock("2026-12-05T10:00:00.000000Z")
     seeded.post("/runs", json={"runbook_version": "v1"})
 
     response = seeded.post("/claims", json=claim(run_id=2))
@@ -129,22 +129,22 @@ def test_identical_claim_is_unchanged(seeded: TestClient, clock) -> None:
     assert response.json() == {"result": "unchanged", "claim_id": 1, "edition_id": "fynarts-2027"}
 
     (row,) = claim_rows()
-    assert row["first_seen_at"] == "2026-11-28T10:00:00Z"
-    assert row["last_seen_at"] == "2026-12-05T10:00:00Z"
+    assert row["first_seen_at"] == "2026-11-28T10:00:00.000000Z"
+    assert row["last_seen_at"] == "2026-12-05T10:00:00.000000Z"
     assert (row["first_run_id"], row["last_run_id"]) == (1, 2)
     assert row["superseded_at"] is None
 
 
 def test_changed_claim_supersedes_old(seeded: TestClient, clock) -> None:
     seeded.post("/claims", json=claim())
-    clock("2026-12-05T10:00:00Z")
+    clock("2026-12-05T10:00:00.000000Z")
 
     response = seeded.post("/claims", json=claim(end="2027-07-05"))
     assert response.status_code == 201
     assert response.json() == {"result": "changed", "claim_id": 2, "edition_id": "fynarts-2027"}
 
     old, new = claim_rows()
-    assert old["superseded_at"] == "2026-12-05T10:00:00Z"
+    assert old["superseded_at"] == "2026-12-05T10:00:00.000000Z"
     assert new["superseded_at"] is None
     assert new["end"] == "2027-07-05"
     assert old["content_hash"] != new["content_hash"]

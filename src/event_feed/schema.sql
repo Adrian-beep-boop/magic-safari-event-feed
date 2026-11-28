@@ -5,7 +5,7 @@
 -- derived at read time and never stored.
 --
 -- Dates are ISO 8601 TEXT: 'YYYY-MM-DD' for start/end, UTC
--- 'YYYY-MM-DDTHH:MM:SSZ' for timestamps. Booleans are INTEGER 0/1.
+-- 'YYYY-MM-DDTHH:MM:SS.ffffffZ' for timestamps. Booleans are INTEGER 0/1.
 -- Foreign keys need PRAGMA foreign_keys = ON on every connection.
 
 PRAGMA foreign_keys = ON;
