@@ -14,6 +14,7 @@ dev = [
     "pytest>=8",
     "httpx>=0.27",
     "ruff>=0.6",
+    "railway-sdk>=0.6.0",
 ]
 
 [build-system]
@@ -26,6 +27,7 @@ packages = ["src/event_feed"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = [".railway"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

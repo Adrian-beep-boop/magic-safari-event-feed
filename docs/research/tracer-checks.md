@@ -17,3 +17,8 @@ Quick curl checks to verify research-agent claims. The fetch tool used by agents
 - Haiku 5.5: **$0.10 in / $0.50 out per MTok** for prompts ≤100k tokens — confirmed. **Prompts >100k tokens jump 5x** ($0.50 / $2.50). Keep each extraction request under 100k tokens (one page per call).
 - Batch: Haiku 5.5 $0.05 / $0.25. Sonnet 5.5: $2 / $10.
 - Agent claim verified. Jev (TypeSafe AI) pricing from typesafe.ai only — not independently checked.
+
+## Correction (user-supplied URLs, verified 2026-11-28)
+- **Quicket `?search=` works, `?q=` doesn't.** `quicket.co.za/events/south-africa?search=%20hermanus` → 20 Event JSON-LD objects, **all Overstrand** (Hermanus, Onrusrivier, Bot River): Pride Market 5 Dec, Hidden Gems Wine Festival 20 Dec, Sonnet Nationals 26–29 Dec, BizNews Conference 8–12 Mar 2027, etc. Exactly 20 → likely paginated; check for more pages.
+- **TicketBee event pages carry Event JSON-LD.** `ticketbee.co.za/events/198799159153659904` → "Wild Whale Festival 2026", Bossa Hermanus, 28 Dec 2026–1 Jan 2027, addressLocality Hermanus. The earlier "nothing on TicketBee" was wrong — the agent's search URL 404'd, not the platform. Discovery route still open (sitemap.xml is allowed by robots).
+- Note: "Wild Whale Festival" (Bossa, Dec) ≠ "Hermanus Whale Festival" (Oct). Good dedupe test case: similar names must NOT merge.

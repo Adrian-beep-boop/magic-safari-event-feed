@@ -1,61 +1,119 @@
-# Decision brief: Hermanus event feed (draft for the pen-and-paper pass)
+# Hermanus event feed: research summary and decisions
 
-Status: research done, design **not** decided. This file is input to the paper design, not the design itself.
-Sources: [domain report](../reports/Hermanus%20event%20feed%20domain.md), [technical research](research/technical-apis-and-classification.md), [tracer checks](research/tracer-checks.md).
+Handover for the implementation chat. Research is done and scope decisions are made; the data model still needs the pen-and-paper pass.
+Detail: [domain report](../reports/Hermanus%20event%20feed%20domain.md) · [technical research](research/technical-apis-and-classification.md) · [hand checks](research/tracer-checks.md)
 
-## What the problem actually is
-Not "scrape events". It is **keeping trustworthy, dated claims about events current over months**. A planner looks at Hermanus 12 months out, then again 3 months out, and sends what they see under their own brand. So the feed has to:
-- handle six shapes: one-off, multi-day (with sessions), recurring, long-running, season (months only), TBC/projected
-- show provenance and confidence, and show conflicts between sources rather than hiding them (FynArts 2027: 24 Jun–4 Jul official vs 6–14 Jun aggregator)
-- answer "what changed since I last looked?"
-- filter by relevance (date window, distance, traveller interests), not only list events
+---
 
-## Findings that shape the design
-1. **There is no API to lean on.** Eventbrite search has been dead since 2019. Quicket, TicketBee, Howler, Webtickets and Computicket have no public search API. Ticketmaster and PredictHQ South Africa coverage is unverified.
-2. **Coverage comes from messy sources.** The Overstrand weekly diary and monthly PDF, AllEvents.in and Xplorio need LLM extraction.
-3. **Quicket has structured data, but it isn't relevant as fetched.** Its JSON-LD has 20 events, and **0 are in Hermanus** because the `q=` filter is ignored ([tracer check](research/tracer-checks.md)). So it is demoted unless a Hermanus-scoped page works (open question 1).
-4. **Flagship events and seasons are few and stable.** FynArts, Whale Festival, Kalfiefees, Country Market and whale season are better hand-seeded than scraped.
-5. **The model cost is cents.** Haiku 5.5 is $0.10 / $0.50 per MTok, verified on the pricing page; prompts over 100k tokens cost 5x, so do one page per call. Of an estimated ~$1.2–1.8 per weekly run, nearly all is the orchestrating agent. That figure is a guess, and the tracer bullet should measure it.
+## The problem in one line
+This is not about scraping events. It is about **keeping dated, sourced claims about Overstrand events current over months**, for planners who look again later and send what they see to clients under their own brand.
 
-## Jev vs Haiku: recommendation
-Assuming "Jev" means **TypeSafe AI's classifier** (`jev-1.13.0`, correct me if not):
-- Jev only **classifies**, with no reasoning. The hard model work here is **extraction**: dates, "every first Friday", "June–Nov", TBC. Jev can't do that, so we need an LLM anyway.
-- Jev would save about 1–4¢ a week on classification and add a second vendor, key and failure mode.
-- **Recommend: rules first, then Haiku 5.5 for whatever is left**, using one closed label list and JSON output. Mention Jev in the write-up as considered and rejected, with this reasoning.
+---
 
-## Data model: the crux to decide on paper
-Candidate: separate three things.
-- **Event**: the thing itself (FynArts; Hermanus Country Market; whale season). It holds its shape: `one_off | recurring | ongoing | season`.
-- **Edition / occurrence**: a dated instance (FynArts 2027). It has a `date_status` of `confirmed | projected | tbc`, plus either a date range or a month range for seasons. Recurring events use an RRULE.
-- **Claim / observation**: what source X said about an edition, and when it was seen. Provenance, conflicts and "what changed since" all come from here, so **no separate change-log table** is needed.
+## Findings
 
-Worked example, FynArts 2027:
+### Who uses it
+- Trips are booked **9–18 months ahead** and refined closer to the date. Planners need **"what changed since I last looked?"**
+- They forward what they see under their own brand, so every event shows **where it came from, when it was last checked, and a status label**.
+- Planners are not the only readers. The feed is **built for both**: people using a planner screen, and agents using the API.
 
-| | Under the three-part model | Under a flat model (one row per event) |
-|---|---|---|
-| Stored | 1 event, 1 edition (24 Jun–4 Jul, confirmed), 2 claims (official, aggregator 6–14 Jun) | 1 row with one of the two date ranges, picked silently |
-| Planner sees | official dates, plus a flag that one source disagrees | whichever dates won, with no warning |
-| Next month, if the aggregator corrects itself | a new claim, and the conflict clears; "changed since" shows it | the row is overwritten and the history is lost |
+### What events look like (6 shapes)
+| Shape | Example |
+|---|---|
+| One-off | Hermanus Carols, 15 Dec 2026 |
+| Multi-day | FynArts, 24 Jun–4 Jul 2027 · Sonnet Nationals, 26–29 Dec 2026 |
+| Recurring | Country Market, every Saturday · First Fridays Artwalk |
+| Long-running | Sculpture on the Cliffs, open all year |
+| Season (months only) | Southern right whales, Jun–Nov (peak Sep–Oct) |
+| Dates not yet announced | Hermanus Whale Festival 2027 |
 
-Seasons (months only) don't fit RRULE well. Use `month_start`/`month_end` on the edition.
+**Messy data.**
+- Sources disagree on dates:
+  - FynArts 2027 is 24 Jun–4 Jul officially but 6–14 Jun on an aggregator.
+  - Kalfiefees 2026 is 5–10 Aug or 1–10 Aug, depending on the source.
+- Old listings stay online.
+- Multi-day events are sometimes listed once per day.
+- Some listings have no year.
+- Similar names are different events. "Wild Whale Festival" (Bossa, Dec) is not the "Hermanus Whale Festival" (Oct).
 
-## Proposed lean scope (cut surface)
-- **One agent interface.** Use either MCP tools or REST with an OpenAPI spec, not both. About 5 tools: `search_events`, `get_event`, `upsert_claim` (idempotent, with a dry-run option), `list_sources`, `changes_since`.
-- SQLite, single process. Python is suggested.
-- Defer `taxonomy.yaml`, `rules.yaml` and the tags table until the first run shows which labels matter.
-- A weekly run means one Claude agent with a runbook prompt, working only through the API.
+### Sources (all verified by hand)
+There is **no events API** for South Africa. Eventbrite search was shut down in 2019, and the SA ticketing sites have no public search. The ticketing sites do publish **schema.org Event JSON-LD**, though, which is clean structured data embedded in each page.
 
-## Tracer bullet (hand-worked expected result)
-The agent reads the Overstrand weekly diary plus the Webtickets Carols page and writes claims through the API. Then a query for "What's on in Hermanus 10–20 Dec 2026?" **must return Hermanus Carols, 15 Dec 2026**, with:
-- its source URL(s) and seen-at time
-- one event, not two, even though two sources list it
+| # | Source | How | Notes |
+|---|---|---|---|
+| 1 | **Quicket**, `/events/south-africa?search=%20hermanus` | JSON-LD, **no model needed** | 20 events, all Overstrand: concerts, markets, wine festival, regatta, conference. Use `search=`; `q=` is ignored. Probably paginated. |
+| 2 | **TicketBee** event pages | JSON-LD, no model needed | Has Hermanus events, e.g. Wild Whale Festival, 28 Dec. We still need a way to discover them; the sitemap is allowed. |
+| 3 | **Overstrand municipality** weekly diary and monthly PDF | Model extraction | Freshest local source: community events and markets. Excludes weekly recurring events. |
+| 4 | **AllEvents.in** `/hermanus` | Model extraction | Broadest aggregator (25 events). No prices, some errors. |
+| 5 | **Hand-seeded list** | Entered by hand | FynArts, Hermanus Whale Festival, Kalfiefees, Country Market, whale season. Few and stable. |
+| — | Webtickets, Xplorio | Optional | Few Hermanus events. |
 
-Also record the real token usage of that run, to replace the cost guess.
+**Geography:** Overstrand only (Hermanus, Onrus, Sandbaai, Stanford, Gansbaai, Kleinmond, Betty's Bay, Bot River area).
 
-## Open questions (these would change the design)
-1. **Quicket:** is there a Hermanus-scoped page that works? The "Everything HERMANUS Events" organiser page is a candidate. If not, Quicket is out of v1.
-2. **Relevance radius:** Overstrand only, or Cape Town day trips too (rugby, big concerts)?
-3. **Who reads the feed:** a planner UI, or only agents and an API? This decides whether "changes since" is a first-class view.
-4. **Traveller-interest tags:** what is the minimum useful set (family, food & wine, arts, sport, nature, music)?
-5. **Opportunity vs disruption:** should crowds, road closures and accommodation pressure (Whale Festival weekend) be modelled in v1?
-6. **Jev:** confirm it's TypeSafe's classifier.
+### Classification: Jev vs Haiku
+- Jev (assumed to be TypeSafe AI's classifier) can only **label**. The hard model work is **extraction**: reading "every first Friday", "Jun–Nov" or "TBC" from messy pages. Jev can't do that.
+- **Decision: keyword rules first, then Haiku for anything left over.** Jev is in the write-up as considered and rejected: it would save about 2¢ a week and add a second vendor.
+- Start with these **interest tags**: family, food & wine, arts, sport, nature, music. Revise them once real data comes in.
+
+### Cost
+- **This build and the first runs use the Claude subscription** (Claude Code), not the API. The marginal cost is zero.
+- **For the write-up**, a production weekly run on the API would cost about $1–2. Nearly all of that is the orchestrating agent; Haiku 5.5 extraction and classification cost cents.
+  - Haiku 5.5 pricing was verified at $0.10 / $0.50 per MTok. Prompts over 100k tokens cost 5×, so send one page per call.
+  - Quicket and TicketBee JSON-LD need no model at all, which lowers the cost further.
+
+---
+
+## Decisions made
+| Question | Decision |
+|---|---|
+| Geography | **Overstrand only.** Keep it simple. |
+| Audience | **Both:** a planner-facing view and an agent API. |
+| Trust signal | **Status labels**, not confidence scores (see below). |
+| Interest tags | The 6 tags above, revised from real data. |
+| Crowds / disruption | **Out of scope for v1.** |
+| Classifier | Rules, then Haiku. Not Jev. |
+| Run mode | Claude subscription (Claude Code agent), no API spend. |
+| Quicket | **In.** It is the best structured source. |
+| TicketBee | **In.** It has JSON-LD on event pages. |
+
+### Status labels (in place of confidence)
+Proposed set, to be finalised on paper:
+- **Confirmed**: dates published by the organiser or a ticketing site.
+- **Expected**: dates estimated from earlier years, not yet announced.
+- **To be announced**: the event is known to happen, but there are no dates.
+- **Sources disagree**: two sources give different dates. Show both.
+- **Changed**: dates or details changed since the last check.
+- **Cancelled**
+- **Past**
+
+---
+
+## Design crux for the paper pass
+Store three separate things:
+1. **Event**: what it is (FynArts; Country Market; whale season).
+2. **Edition**: when it happens (FynArts 2027), with a status label. It holds either dates, a repeat rule (every Saturday), or a month range (seasons).
+3. **Claim**: what one source said about an edition, and when we saw it.
+
+**Why claims are separate.** Taking FynArts 2027 as the example:
+- **Three-part model.** We store 1 event, 1 edition and 2 claims (the official dates and the aggregator's). The planner sees the official dates with a "Sources disagree" label. If the aggregator later fixes its dates, that arrives as a new claim and the label clears. "What changed since" falls out of the claims, so no separate change-log table is needed.
+- **Flat model.** One row per event, with one date range picked silently. Updates overwrite it and the history is lost.
+
+---
+
+## Still open
+1. **Discovering TicketBee events.** Use the sitemap, a search page, or organiser pages?
+2. **Quicket pagination.** Are there more than 20 Hermanus results?
+3. **Planner view.** What is the simplest form: a filtered list by trip dates and interests, plus a "changed since" view?
+4. **Status labels.** Finalise the set above.
+5. **Jev.** Confirm that it means TypeSafe's classifier. This only affects the write-up.
+
+---
+
+## First test run (expected result worked by hand)
+1. The agent ingests Quicket, TicketBee and the Overstrand diary **through the API only**.
+2. The query "What's on in Hermanus, 20–28 Dec 2026?" must return:
+   - **Hidden Gems Wine Festival**, 20 Dec, Bartho Eksteen (Quicket), Confirmed
+   - **Sonnet Nationals**, 26–29 Dec, Hermanus Yacht Club (Quicket), Confirmed
+   - **Wild Whale Festival**, 28 Dec–1 Jan, Bossa (TicketBee), Confirmed. It must **not** merge with the Hermanus Whale Festival.
+   - each with its source link and last-checked time
+3. A second run with no source changes must create **no duplicates and no "Changed" labels**.

@@ -27,7 +27,7 @@ uv run ruff check . && uv run ruff format .     # lint + format
 
 ## Deployment
 
-Railway deploys `main` automatically (config in `railway.json`; it must bind `$PORT` and serve `/health`). Don't deploy from a feature branch.
+Railway deploys `main` automatically (Infrastructure as Code in `.railway/railway.py`; preview with `uv run railway config plan`, apply with `uv run railway config apply`. The service must bind `$PORT` and serve `/health`). Don't deploy from a feature branch.
 
 ## Pull requests and Greptile review — one review per PR
 
