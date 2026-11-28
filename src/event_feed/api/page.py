@@ -216,8 +216,14 @@ def render(
   {listing}
 </main>
 <script>
+// Update on change. Date fields wait a second: typing a date fires change on each valid step.
 const form = document.getElementById("filters");
-document.addEventListener("change", (e) => {{ if (e.target.form === form) form.requestSubmit(); }});
+let timer;
+document.addEventListener("change", (e) => {{
+  if (e.target.form !== form) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => form.requestSubmit(), e.target.type === "date" ? 1000 : 0);
+}});
 </script>
 </body>
 </html>"""
