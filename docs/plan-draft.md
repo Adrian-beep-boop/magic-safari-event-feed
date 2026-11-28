@@ -1,23 +1,23 @@
 # Build plan
 
-You are building the Hermanus Event Feed from a settled design. Your job is the build, not the design: [`docs/design.md`](design.md) is the spec, [`CONTEXT.md`](../CONTEXT.md) is the vocabulary, and [`docs/adr/`](adr/) holds the decisions you build on. When the spec is silent or wrong, stop and ask the user. Record the answer in `design.md` before writing code that depends on it.
+You are building the Hermanus Event Feed from a settled design. Your job is the build, not the design: [`docs/design.md`](design.md) is the spec, [`CONTEXT.md`](../CONTEXT.md) is the vocabulary, and [`docs/adr/`](adr/) holds the decisions you build on. Keep it simple: less code is better. When the spec is silent or wrong, stop and ask the user. Record the answer in `design.md` before writing code that depends on it.
 
 The work is three PRs, ordered by risk. Each PR gets one Greptile review, so finish each PR completely before opening it (see `CLAUDE.md`). Build test-first: each step's completion criterion is a test or check that goes **green**.
 
 ## PR 1: core API (highest risk: the derivation rules)
 
-1. **When and status derivation as pure functions.** Put them in `src/event_feed/derive.py`, with no database and no FastAPI:
+1. **Derivation rules.** Put them in `src/event_feed/derive.py`, with no database and no FastAPI, behind one public function (see Code layout in `design.md`). It covers:
    - winning claim
-   - status
-   - overlap with a window
+   - status (`estimated`, `announced`, `confirmed`, `cancelled`)
+   - overlap with a window, including the window defaults and dateless editions
    - repeat expansion (`weekly:SAT`, `monthly:1st-FRI`)
 
-   *Done when* unit tests cover every rule under "Derivation rules" in `design.md`, plus checks 3, 6 and 7 and the whale-season exclusion from check 1, all built from in-memory claims, and all are green.
-2. **Schema and storage.** `src/event_feed/db.py` uses stdlib `sqlite3`. It holds the four tables from `design.md`, the indexes listed under Scale, and a `DATABASE_PATH` env var (default `./data/feed.db`). *Done when* a fresh database is created on startup and a test round-trips one row through each table.
+   *Done when* unit tests cover every rule under "Derivation rules" in `design.md`, plus checks 3, 6, 7, 9 and 10 and the whale-season exclusion from check 1, all built from in-memory claims, and all are green.
+2. **Schema and storage.** `src/event_feed/db.py` uses stdlib `sqlite3`. It holds the four tables from `design.md`, the indexes listed under Scale (including the unique Current claim index), and a `DATABASE_PATH` env var (default `./data/feed.db`). *Done when* a fresh database is created on startup and a test round-trips one row through each table.
 3. **Write endpoints.**
    - `POST /runs`, `PATCH /runs/{id}`
    - `POST /events`, `POST /events/{id}/editions`
-   - `POST /claims`, implementing the four cases under "Writing a claim"
+   - `POST /claims`, implementing the four cases under "Writing a claim" in `db.py`
 
    All of them are behind `EVENT_FEED_TOKEN`. *Done when* API tests show:
    - an identical claim is unchanged and leaves the row count the same
@@ -25,7 +25,7 @@ The work is three PRs, ordered by risk. Each PR gets one Greptile review, so fin
    - a `(source, source_key)` linked to a different edition returns 409 with an error naming that edition, and two claims from one list page both post (check 8)
    - a missing token returns 401
    - run counts match
-4. **Read endpoints.** `GET /editions?from&to&tags&changed_since` and `GET /events?q=`. Include the `to_be_announced` list described under Open decisions. *Done when* API tests reproduce checks 1–4, 6 and 7 from `design.md` using seeded fixtures, and `/docs` shows every endpoint with field descriptions an agent can act on.
+4. **Read endpoints.** `GET /editions?from&to&tags&changed_since` and `GET /events?q=`. `GET /editions` goes through the one feed query function in `app.py` and returns a single list. *Done when* API tests reproduce checks 1–4, 6, 7, 9 and 10 from `design.md` using seeded fixtures, and `/docs` shows every endpoint with field descriptions an agent can act on.
 
 Open PR 1 once `uv run pytest` and ruff are green.
 
