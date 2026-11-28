@@ -32,3 +32,23 @@ def test_page_lists_the_check_1_editions(december: TestClient) -> None:  # noqa:
     assert ">quicket.example</a>" in html
     assert ">seed.example</a>" in html
     assert "Checked" in html
+
+
+def test_claim_text_is_escaped_and_only_web_links_are_links(run: TestClient) -> None:  # noqa: F811
+    e = add_edition(run, "<script>alert(1)</script> Fair", "2026")
+    post_claim(
+        run,
+        e,
+        "quicket",
+        start="2026-12-21",
+        source_url="javascript:alert(2)",
+        ticket_url="javascript:alert(3)",
+    )
+    post_claim(run, e, "allevents", start="2026-12-22", when_text="<b>22 Dec</b>")
+
+    html = page(run, **DEC_TRIP)
+
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; Fair" in html
+    assert "<script>alert(1)" not in html
+    assert "javascript:" not in html
+    assert "&lt;b&gt;22 Dec&lt;/b&gt;" in html
