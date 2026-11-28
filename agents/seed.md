@@ -2,7 +2,7 @@
 
 Organiser-confirmed records, entered by hand. The orchestrator posts them in every run with `source: seed`, the highest-ranked source. The JSON values are posted exactly as written. Changing any value in a record (even `when_text`) makes the next run report it as `changed`, so edit a record only when the organiser's page changes.
 
-Each record holds `event` (the event name, without year) and `label` (the edition label), which the orchestrator uses for matching, plus `claim`, the `POST /claims` body without `edition_id` and `run_id`. `source_key` is `{source_url}#{slug of title}`, so two records from the same page never share a key.
+Each record holds `event` (the event name, without year) and `label` (the edition label), which the orchestrator uses for matching, plus `claim`, the `POST /claims` body without `edition_id` and `run_id`. `source_key` is `{source_url}#{edition id}` (for example `…#fynarts-2027`). Two records from the same page never share a key, and next year's record gets a new key: a reused key is linked to the old edition and would post there.
 
 Checked against the organiser pages on 2026-11-28. Never invent a date. Each record is one of three kinds:
 - **Confirmed**: the organiser's own page gives the dates. Cite the URL.
@@ -18,7 +18,7 @@ Source: <https://www.hermanuscountrymarket.co.za/>. The page says it is open eve
 ```json
 {"event": "Hermanus Country Market", "label": "ongoing", "claim": {
   "source": "seed",
-  "source_key": "https://www.hermanuscountrymarket.co.za/#hermanus-country-market",
+  "source_key": "https://www.hermanuscountrymarket.co.za/#hermanus-country-market-ongoing",
   "source_url": "https://www.hermanuscountrymarket.co.za/",
   "title": "Hermanus Country Market",
   "venue": "Hermanus Cricket Club, cnr Fairways Ave & Jose Burman Dr",
@@ -35,7 +35,7 @@ Source: <https://www.hermanusfynarts.co.za/>. Under "Save the Dates" the page gi
 ```json
 {"event": "FynArts", "label": "2027", "claim": {
   "source": "seed",
-  "source_key": "https://www.hermanusfynarts.co.za/#fynarts-festival",
+  "source_key": "https://www.hermanusfynarts.co.za/#fynarts-2027",
   "source_url": "https://www.hermanusfynarts.co.za/",
   "title": "FynArts Festival",
   "venue": null,
@@ -52,7 +52,7 @@ Source: <https://www.hermanusfynarts.co.za/>, the same "Save the Dates" list: 6 
 ```json
 {"event": "FynArts Old Harbour Sunset Concert", "label": "2027", "claim": {
   "source": "seed",
-  "source_key": "https://www.hermanusfynarts.co.za/#fynarts-old-harbour-sunset-concert",
+  "source_key": "https://www.hermanusfynarts.co.za/#fynarts-old-harbour-sunset-concert-2027",
   "source_url": "https://www.hermanusfynarts.co.za/",
   "title": "FynArts Old Harbour Sunset Concert",
   "venue": "Old Harbour",
@@ -69,7 +69,7 @@ Source: <https://hermanus.co.za/popular-activities/whale-watching/index.html> (H
 ```json
 {"event": "Whale season", "label": "2027", "claim": {
   "source": "seed",
-  "source_key": "https://hermanus.co.za/popular-activities/whale-watching/index.html#southern-right-whale-season",
+  "source_key": "https://hermanus.co.za/popular-activities/whale-watching/index.html#whale-season-2027",
   "source_url": "https://hermanus.co.za/popular-activities/whale-watching/index.html",
   "title": "Southern Right whale season",
   "venue": "Walker Bay",
