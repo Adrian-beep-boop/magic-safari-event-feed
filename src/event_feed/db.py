@@ -1,9 +1,10 @@
-"""SQLite storage: schema, plain reads and inserts.
+"""SQLite storage: schema, plain reads and inserts, and writing a claim.
 
 Inserts do not commit; wrap them in `with conn:`. Reads return a row as a plain
 dict keyed by column name, values as stored, or None.
 """
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -147,3 +148,84 @@ def insert_claim(
 
 def get_claim(conn: sqlite3.Connection, claim_id: int) -> dict[str, Any] | None:
     return _get(conn, "claim", claim_id)
+
+
+def close_run(conn: sqlite3.Connection, run_id: int, *, now: str, notes: str | None = None) -> None:
+    """Stamp finished_at, and replace notes when given."""
+    conn.execute(
+        "UPDATE run SET finished_at = ?, notes = coalesce(?, notes) WHERE id = ?",
+        (now, notes, run_id),
+    )
+
+
+# The fields a source states; content_hash covers exactly these.
+STATED_FIELDS = (
+    "source_url",
+    "ticket_url",
+    "title",
+    "venue",
+    "town",
+    "start",
+    "end",
+    "precision",
+    "repeat",
+    "when_text",
+    "estimated",
+    "cancelled",
+)
+
+
+def content_hash(claim: Mapping[str, Any]) -> str:
+    stated = {name: claim[name] for name in STATED_FIELDS}
+    return hashlib.sha256(json.dumps(stated, sort_keys=True).encode()).hexdigest()
+
+
+class ListingLinked(Exception):
+    """The (source, source_key) listing is already linked to another edition."""
+
+    def __init__(self, edition_id: str) -> None:
+        super().__init__(edition_id)
+        self.edition_id = edition_id
+
+
+def write_claim(
+    conn: sqlite3.Connection, claim: Mapping[str, Any], *, run_id: int, now: str
+) -> tuple[str, int]:
+    """Write a claim in one transaction; return ("new" | "changed" | "unchanged", claim id).
+
+    `claim` holds every key in CLAIM_FIELDS except content_hash, which is computed here.
+    The edition and run must exist. Raises ListingLinked, writing nothing, if the
+    listing is linked to a different edition. See "Writing a claim" in docs/design.md.
+    """
+    claim = {**claim, "content_hash": content_hash(claim)}
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        linked = conn.execute(
+            "SELECT edition_id FROM claim WHERE source = ? AND source_key = ?"
+            " AND edition_id != ? LIMIT 1",
+            (claim["source"], claim["source_key"], claim["edition_id"]),
+        ).fetchone()
+        if linked:
+            raise ListingLinked(linked["edition_id"])
+
+        current = conn.execute(
+            "SELECT id, content_hash FROM claim WHERE edition_id = ? AND source = ?"
+            " AND source_key = ? AND superseded_at IS NULL",
+            (claim["edition_id"], claim["source"], claim["source_key"]),
+        ).fetchone()
+        if current and current["content_hash"] == claim["content_hash"]:
+            result, claim_id = "unchanged", current["id"]
+            conn.execute(
+                "UPDATE claim SET last_seen_at = ?, last_run_id = ? WHERE id = ?",
+                (now, run_id, claim_id),
+            )
+        else:
+            result = "changed" if current else "new"
+            if current:
+                # Before the insert, so the unique current-claim index allows it.
+                conn.execute(
+                    "UPDATE claim SET superseded_at = ? WHERE id = ?", (now, current["id"])
+                )
+            claim_id = insert_claim(conn, claim, run_id=run_id, now=now)
+        conn.execute(f"UPDATE run SET {result} = {result} + 1 WHERE id = ?", (run_id,))
+    return result, claim_id
