@@ -159,7 +159,7 @@ These cases are worked by hand. They become tests against the API, plus a check 
 |---|---|---|
 | Claim rows | About events × sources × (1 + real changes) | All of South Africa comes to about 200k rows, which SQLite handles easily |
 | Current-claim lookup and `POST /claims` | O(log N), using the unique index on (edition, source, source_key) where `superseded_at IS NULL`, and an index on (source, source_key) for the sticky link | — |
-| Feed and "changed since" | O(log N + k), using indexes on the current claim's dates and on `first_seen_at`. Repeats are expanded only for the few recurring editions | — |
+| Feed and "changed since" | O(current claims): each request loads every current claim and derives in Python. "Changed since" uses the index on `first_seen_at` | Filter by the current claim's dates in SQL (index `ix_claim_current_dates`) at about 10k editions |
 | `GET /events?q=` | O(E) scan | Switch to SQLite FTS5 at about 10k events |
 | Agent run | O(pages read). This is the real cost | Skip extraction for pages whose hash hasn't changed. Run one region per run |
 
