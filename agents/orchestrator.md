@@ -2,7 +2,7 @@
 
 Runs in the session model. One run reads every source, turns what they say into claims on editions, and posts them. The API stores and derives everything. You only match and post.
 
-Runbook version: `orchestrator-v1`. Change it whenever you change this file or a runbook it calls.
+Runbook version: `orchestrator-v2`. Change it whenever you change this file or a runbook it calls.
 
 ## Setup
 
@@ -18,11 +18,12 @@ curl -sSf "$EVENT_FEED_URL/health"
 
 ## Steps
 
-1. **Open the run.** Send `POST /runs` with `{"runbook_version": "orchestrator-v1", "sources": ["seed", "quicket", "ticketbee", "overstrand", "allevents"]}`. Keep the returned `id` as the run id.
+1. **Open the run.** Send `POST /runs` with `{"runbook_version": "orchestrator-v2", "sources": ["seed", "quicket", "ticketbee", "overstrand", "allevents"]}`. Keep the returned `id` as the run id.
 
 2. **Collect proposed claims.** Do these at the same time:
-   - Dispatch the four extractor sub-agents in parallel, in a single message: `extract-quicket`, `extract-ticketbee`, `extract-overstrand` and `extract-allevents`. Each returns a JSON list of claims in the `POST /claims` shape, minus `edition_id` and `run_id`. If one fails or returns invalid JSON, note it for the run notes and go on with the others.
+   - Extractors read one page per call. Read the page list in each runbook (`extract-quicket.md`, `extract-ticketbee.md`, `extract-overstrand.md`, `extract-allevents.md`) and don't hard-code it here. Then, in a single message, dispatch one call of that extractor sub-agent per page, for every source at once. Each call returns a JSON list of claims in the `POST /claims` shape, minus `edition_id` and `run_id`. If a call fails or returns invalid JSON, note the source and page for the run notes and go on with the rest.
    - Read the records in [`seed.md`](seed.md). Each one already names its `event` and `label`. Post its `claim` exactly as written.
+   - **Merge duplicates by (`source`, `source_key`).** The same listing can turn up on two pages, for example AllEvents' `/all` page and a month page. Keep one claim per key. If the copies differ, keep the one with the more exact dates (`day`, then `month`, then `none`), then the one with more fields filled in, and note the key in the run notes. Posting two different claims for one key in a run would count as a `changed` claim that never happened.
 
 3. **Name each claim's event and edition.** Work this out for every extracted claim:
    - The event name is the title without year, edition number or ticket wording ("Hermanus Whale Festival 2026 – Family Walk" is a session of the Hermanus Whale Festival).
