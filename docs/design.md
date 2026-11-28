@@ -43,7 +43,7 @@ No classes or repository layer unless a step needs them. `derive.py` is tested w
 - **Repeats** are `weekly:{MON..SUN}` or `monthly:{1st|2nd|3rd|4th}-{MON..SUN}`. Anything else is rejected with 422.
 - **Writes without a configured `EVENT_FEED_TOKEN`** are refused (401). The service fails closed.
 - **A 409 on `POST /claims`** changes no run counts.
-- **`tags`** on `GET /editions` is repeatable (`tags=arts&tags=music`); an edition matches if its event has any of them.
+- **`tags`** on `GET /editions` is repeatable (`tags=arts&tags=music`); an edition matches if its event has any of them. With no `tags`, there is no tag filter: every edition shows.
 - **Sort order** of the feed: by the first shown date (the first occurrence for a repeat), then name; dateless editions last.
 
 ## Data model
