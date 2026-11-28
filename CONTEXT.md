@@ -34,10 +34,15 @@ The time part of a **Claim**: a start, an optional end, a precision (day, month,
 _Avoid_: date, schedule
 
 **Estimated**:
-A claim whose dates are a guess from earlier years rather than published dates. Any confirmed claim beats an estimated one, whatever its source.
+A claim based only on earlier years: the event happened last year and nothing is announced for this one. Its dates are a guess, or absent. Any claim that is not estimated beats an estimated one, whatever its source.
 
 **Status**:
-A label on an **Edition**, worked out from its **Current claims** and today's date, never stored: Confirmed, Expected, To be announced, Cancelled, Past.
+A label on an **Edition**, worked out from its **Current claims**, never stored. One of:
+- `estimated`: happened last year, nothing announced for this one.
+- `announced`: confirmed to be happening, no dates yet.
+- `confirmed`: happening, with dates, to the day or the month (whale season).
+- `cancelled`: called off.
+_Avoid_: expected, to be announced, past
 
 **Change**:
 A **Claim** that differs from the previous claim from the same **Source** about the same **Edition**. "What changed since I last looked" is the set of changes after a given time, not a status.
@@ -53,7 +58,7 @@ _Avoid_: job, sync, scrape
 
 - An **Event** has one or more **Editions**.
 - An **Edition** has one or more **Claims**, each from one **Source**.
-- An **Edition**'s shown **When** comes from its winning **Current claim**: a confirmed claim beats an estimated one, then the higher-ranked **Source** wins.
+- An **Edition**'s shown **When** comes from its winning **Current claim**: a claim that is not estimated beats an estimated one, then a claim with dates beats one without (a cancellation is never passed over for lacking dates), then the higher-ranked **Source** wins.
 
 ## Example dialogue
 
@@ -63,5 +68,6 @@ _Avoid_: job, sync, scrape
 ## Flagged ambiguities
 
 - "Changed" was proposed as a **Status**. Resolved: it depends on when the reader last looked, so it is a query over **Changes**, not a label.
+- "Past" was a **Status**. Resolved: dropped; an ended **Edition** keeps its status and leaves the feed.
 - "Sources disagree" was proposed as a **Status**. Resolved: dropped; the **Official source** wins.
 - "Wild Whale Festival" (Bossa, Dec) and "Hermanus Whale Festival" (Oct) are different **Events** despite the similar names.

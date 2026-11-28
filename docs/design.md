@@ -11,10 +11,40 @@ The problem is **keeping dated, sourced claims about Overstrand events current o
 Each is a rule, and what we accept by choosing it.
 
 1. **Claims are append-only** ([ADR 0001](adr/0001-append-only-claims.md)). *Accept:* reads pick "current" with `superseded_at IS NULL`; no claim is ever edited.
-2. **Derive, don't store.** Status, shown dates and "changed since" are computed per request from claims and today's date. *Accept:* a little work on every read, no scheduled jobs, nothing goes stale.
+2. **Derive, don't store.** Status, shown dates and "changed since" are computed per request from claims; today's date only decides which editions have ended. *Accept:* a little work on every read, no scheduled jobs, nothing goes stale.
 3. **The official source wins.** Ranked sources replace a "sources disagree" label. *Accept:* a planner never sees the aggregator's competing dates; agents still get them as `other_claims`.
 4. **The service never fetches; agents ingest** ([ADR 0002](adr/0002-agents-do-all-ingestion.md)). *Accept:* agents do mechanical JSON-LD reading too.
 5. **Agents judge, the database guarantees.** Matching a new listing to an event is the agent's call; once a source URL is linked to an edition the link sticks, and an identical claim is a no-op. *Accept:* the first sighting of a listing needs judgement; every later run is deterministic.
+
+## Code layout
+
+Two modules and the app. Add a file only when one of these gets hard to read.
+
+| File | Holds |
+|---|---|
+| `src/event_feed/derive.py` | The derivation rules. No database, no FastAPI. One public function: an edition's current claims and a window in, what the planner sees out (or nothing, if outside the window) |
+| `src/event_feed/db.py` | Schema, plain reads and inserts, and writing a claim (the four cases below) |
+| `src/event_feed/api/app.py` | Routes and token check, plus the one feed query that `GET /editions` and `GET /` both call |
+
+No classes or repository layer unless a step needs them. `derive.py` is tested with in-memory claims; everything else is tested through HTTP against a temporary database file.
+
+### Contracts between the modules
+
+- **A claim** passed between `db.py` and `derive.py` is a plain `dict` keyed by the `claim` table's column names, values as stored: ISO date strings, `0`/`1` flags, `None`. `dict(sqlite3.Row)` gives exactly this.
+- **`derive.py`'s public function** takes an edition's current claims, `from`, `to` (either may be `None`) and `today`, and returns what the planner sees, or `None` if the edition is outside the window. `today` is always passed in, never read from the clock.
+- **Source ranks** are a constant in `derive.py`. The schema's `CHECK (source IN …)` list must match it.
+- **`content_hash`** is computed by the server in `db.py`, from every field the source states (`source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision`, `repeat`, `when_text`, `estimated`, `cancelled`). Clients never send it.
+- **Timestamps** (`first_seen_at`, `last_seen_at`, `superseded_at`, run times) are set by the server. `db.py` functions that stamp them take `now` as a parameter so tests can control time.
+
+### Decisions on points the spec left open
+
+- **A null `end`** on a claim without a repeat means a single day: the event is on `start` only. A null `end` means open-ended only on a repeat.
+- **Ids** are derived by the server: an event's id is its slugified name, an edition's id is `{event_id}-{slugified label}`. Creating one that exists returns 409 naming the existing id.
+- **Repeats** are `weekly:{MON..SUN}` or `monthly:{1st|2nd|3rd|4th}-{MON..SUN}`. Anything else is rejected with 422.
+- **Writes without a configured `EVENT_FEED_TOKEN`** are refused (401). The service fails closed.
+- **A 409 on `POST /claims`** changes no run counts.
+- **`tags`** on `GET /editions` is repeatable (`tags=arts&tags=music`); an edition matches if its event has any of them. With no `tags`, there is no tag filter: every edition shows.
+- **Sort order** of the feed: by the first shown date (the first occurrence for a repeat), then name; dateless editions last.
 
 ## Data model
 
@@ -43,15 +73,19 @@ SQLite through the stdlib `sqlite3` module, raw SQL, no ORM. Ids are readable sl
 
 ### Derivation rules (pure functions, the riskiest code)
 
-- **Current claims**: the claims for an edition where `superseded_at IS NULL`, one per (source, source_key).
-- **Winning claim**: a non-estimated claim beats an estimated one; then the best source rank; if still tied, the one with the latest `first_seen_at` wins. The shown When, the ticket link, the source link and "last checked" (`last_seen_at`) all come from this claim. The other current claims are returned as `other_claims`. If the winner has no `ticket_url`, the ticket link falls back to the best-ranked `ticket_url` among the other current claims.
+- **Current claims**: the claims for an edition where `superseded_at IS NULL`, one per (source, source_key). A unique index on (edition, source, source_key) over these rows enforces it.
+- **Winning claim**: a non-estimated claim beats an estimated one; then one with dates beats one without (this applies between estimated claims too), except that a dateless cancelled claim counts as having dates; then the best source rank; if still tied, the one with the latest `first_seen_at` wins. The shown When, the ticket link, the source link and "last checked" (`last_seen_at`) all come from this claim. The other current claims are returned as `other_claims`. If the winner has no `ticket_url`, the ticket link falls back to the best-ranked `ticket_url` among the other current claims; between equal ranks, the one with the latest `last_seen_at`.
 - **Status**, checked in this order:
-  1. Cancelled, if the winning claim is cancelled.
-  2. Past, if the end (or the start when there is no end) is before today. Never Past when the dates are null or a repeat has an open end.
-  3. To be announced, if the precision is `none`.
-  4. Expected, if the winning claim is `estimated`.
-  5. Confirmed otherwise.
+  1. `cancelled`, if the winning claim is cancelled.
+  2. `estimated`, if the winning claim is `estimated`: it happened last year and nothing is announced for this one. Its dates are a guess, or absent.
+  3. `announced`, if the precision is `none`: confirmed to be happening, no dates yet.
+  4. `confirmed` otherwise: happening, with dates, to the day or the month (whale season).
+
+  Tickets play no part in status. A ticket link is shown whenever there is one. There is no "past" status: an ended edition keeps its status and drops out of the feed (below).
 - **Overlap with a trip window**: a day-precision claim overlaps when its date range intersects the window. A month-precision claim overlaps when the window touches any of its months. A repeat overlaps if at least one occurrence falls inside the window, and the response lists those occurrence dates.
+- **Window defaults**: without `from`, the window starts today, so ended editions drop out. Without `to`, it has no end, and a repeat lists only its next occurrence.
+- **Editions without dates** (precision `none`) overlap every window. They are in the same list as the rest, sorted last.
+- `tags` and `changed_since` filter the whole list, dated or not.
 - **Changed since T**: an edition has changed if any of its claims has `first_seen_at > T`. Brand-new editions count as changed.
 
 ### Writing a claim (`POST /claims`)
@@ -67,7 +101,7 @@ The contract is the OpenAPI document at `/docs`. Writes need `Authorization: Bea
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /editions?from&to&tags&changed_since` | The feed. Each item has the edition, event, status, shown When (with occurrences), source link, ticket link, last checked and `other_claims` |
+| `GET /editions?from&to&tags&changed_since` | The feed, one list. Each item has the edition, event, status, shown When (with occurrences), source link, ticket link, last checked and `other_claims` |
 | `GET /events?q=` | Search by name, used for matching |
 | `POST /events` · `POST /events/{id}/editions` | Create an event or an edition |
 | `POST /claims` | Idempotent claim write (above) |
@@ -113,17 +147,19 @@ These cases are worked by hand. They become tests against the API, plus a check 
 3. **Ranking.** FynArts 2027 has a seed claim for 24 Jun–4 Jul and an AllEvents claim for 6–14 Jun. The feed shows 24 Jun–4 Jul, with AllEvents in `other_claims`.
 4. **Re-run.** A second run with no source changes leaves the claim row count the same, records only unchanged claims, and reports nothing under `changed_since` = the time of run 1.
 5. **False match.** "Muneeb Hermans" in Cape Town, on Quicket page 2, is never posted.
-6. **Expected.** The Hermanus Whale Festival 2027 has only a seed claim, month-precision Oct 2027 and estimated. It shows as Expected in an Oct 2027 window.
-7. **Confirmation beats estimate.** Quicket then posts confirmed dates for the same edition. The feed shows Confirmed with Quicket's dates, even though `seed` outranks Quicket.
+6. **Estimated.** The Hermanus Whale Festival 2027 has only a seed claim, month-precision Oct 2027 and estimated. It shows as `estimated` in an Oct 2027 window.
+7. **Confirmation beats estimate.** Quicket then posts confirmed dates for the same edition. The feed shows `confirmed` with Quicket's dates, even though `seed` outranks Quicket.
 8. **List pages.** Two events taken from the same Overstrand diary page both post without a 409.
+9. **Announced and ended.** An edition with only a dateless, non-estimated claim shows as `announced` at the end of the list for any window. An edition that ended before today is absent without `from`, and present, still `confirmed`, in a window covering its dates.
+10. **Dates win.** `seed` posts a dateless, non-estimated claim and Quicket posts dates for the same edition: the feed shows `confirmed` with Quicket's dates. If the `seed` claim is cancelled, the feed shows `cancelled`.
 
 ## Scale
 
 | Part | Cost | At much larger scale |
 |---|---|---|
 | Claim rows | About events × sources × (1 + real changes) | All of South Africa comes to about 200k rows, which SQLite handles easily |
-| Current-claim lookup and `POST /claims` | O(log N), using an index on (edition, source) where `superseded_at IS NULL` | — |
-| Feed and "changed since" | O(log N + k), using indexes on the current claim's dates and on `first_seen_at`. Repeats are expanded only for the few recurring editions | — |
+| Current-claim lookup and `POST /claims` | O(log N), using the unique index on (edition, source, source_key) where `superseded_at IS NULL`, and an index on (source, source_key) for the sticky link | — |
+| Feed and "changed since" | O(current claims): each request loads every current claim and derives in Python. "Changed since" uses the index on `first_seen_at` | Filter by the current claim's dates in SQL (index `ix_claim_current_dates`) at about 10k editions |
 | `GET /events?q=` | O(E) scan | Switch to SQLite FTS5 at about 10k events |
 | Agent run | O(pages read). This is the real cost | Skip extraction for pages whose hash hasn't changed. Run one region per run |
 
@@ -135,5 +171,4 @@ A weekly production run on the API would cost about $1–2, nearly all of it the
 
 ## Open decisions
 
-- **To-be-announced editions in a date query.** They have no dates, so no window can match them. Recommendation, which the build implements: return them in a separate `to_be_announced` list on every feed response. *Example:* the Kalfiefees 2027 edition has no dates yet. With this choice, a planner querying any 2027 window sees "Kalfiefees 2027: to be announced". Without it, the planner never learns it exists.
 - **Crowds and disruption.** Out of scope for v1.

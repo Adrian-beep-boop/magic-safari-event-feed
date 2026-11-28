@@ -41,7 +41,6 @@ The planner page must look like magicsafari.com. These values were read from the
 | Status | Background | Text |
 |---|---|---|
 | Confirmed | `--color-fresh-mint` | `--color-text` |
-| Expected | `--color-sand-tint` | `--color-body-text` |
-| To be announced | `--color-tinted-section` | `--color-muted-text` |
+| Announced | `--color-tinted-section` | `--color-muted-text` |
+| Estimated | `--color-sand-tint` | `--color-body-text` |
 | Cancelled | `--color-background` with 1px `--color-error-text` border | `--color-error-text` |
-| Past | `--color-hover-bg` | `--color-muted-text` |
