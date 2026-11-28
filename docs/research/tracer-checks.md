@@ -79,3 +79,56 @@ Start | End | Town | Title | URL
 2026-12-28 |  | Sandbaai | Qden Blaauw piano recital | https://www.quicket.co.za/events/408812-qden-blaauw-piano-recital/
 2026-12-28 | 2027-01-01 | Hermanus | Wild Whale Festival 2026 | https://ticketbee.co.za/events/198799159153659904
 ```
+
+## Overstrand and AllEvents extractors (step 7b, checked 2026-11-28)
+
+Branch `claude/pr3-step7b-pages-52ce51`, commits 014bcaa, 106773f and 245e8a2. Each extractor was run as a Haiku sub-agent (`general-purpose`, `model: haiku`, runbook as the prompt). The `.claude/agents/` definitions only register at session start, so they could not be called by name in this session. Every output was validated against `ClaimIn` with a scratch script. It also recomputed list-page keys from `title` and checked keys were unique and no claim was past.
+
+**Overstrand diary** (`overstrand.gov.za/top-things-to-do-this-weekend/`, covers 25–29 Nov 2026). Checked against the browser pane's `get_page_text`.
+- 33 claims, 0 errors. Key set identical across 5 runs.
+- With the final runbook, two runs match field for field.
+- KliK Market (listed Fri 27 and Sat 28) collapsed to one claim, 27–28 Nov, and was kept.
+- Art Exhibition (listed on Fri as a single day and as 27 Nov–1 Dec, then again Sat and Sun) collapsed to 27 Nov–1 Dec.
+- Thrift Vintage Pre-loved / Pre-Loved (case differs Sat vs Sun) collapsed to 28–29 Nov.
+- All 25–26 Nov entries were absent, as they should be (past).
+- Parkrun and "Markets from 9:00 in …" were dropped.
+
+**Overstrand monthly PDF** ("Tourism November 2026 Events", `…/tourism-november-2026-events/?layout=file`).
+- WebFetch returns raw PDF bytes; the readable table comes only from Read on the file the harness saves.
+- 32 claims, 0 errors. Keys identical across 4 runs.
+- Grip Gymnastics "28 & 29" → 28–29 Nov.
+- Art Exhibition "27 Nov - 1 Dec" crosses months correctly.
+- KliK Market (rows on 27 and 28) collapsed.
+- Year comes from the title "Events 2026"; rows give only days.
+- 1 of 5 runs failed outright (returned "placeholder").
+
+**AllEvents** (`allevents.in/hermanus/all`, no JSON-LD). Checked against the live page in the browser.
+- 23 claims, 0 errors. With the final runbook, two runs match field for field.
+- The Gift Market is 11 Dec 2026–3 Jan 2027, from its description.
+- Hermanus Christmas Market is 10–11 Dec.
+- Sandbaai Market (2 Jan–4 Dec 2027, no repeat stated) was dropped.
+- "Art exhibition", Protea, Western Cape, was dropped as outside the Overstrand.
+- WebFetch shows only the first 25 of the 45 events in the HTML, then adds "(more events omitted)". The runbook notes this as a known gap.
+- Month pages (`all--december`, plus `?page=2` and `?page=3`) do reach the rest: Ballyhoo is on 30 Dec, not 11 Dec, and the Christmas Carols Picnic is on 22 Dec. But month-page cards drop end dates. Not adopted, per the user.
+- The RSS feed (`/hermanus/RSS`) lists all 53 events but has no dates.
+
+**Run-to-run stability (check 4 risk).** `content_hash` covers every stated field, so wording drift becomes a false Change.
+- Before the fix, `when_text` differed on every claim, and `venue`, `title` and `town` on a few.
+- The fix: `when_text` is null for these sources; quotes and dashes are fixed; the runbook says where `town` comes from.
+- Diary and AllEvents now repeat exactly.
+- Still open: PDF `venue` differs on 4 of 32 claims between runs ("Wimpy" vs "Wimpy Gansbaai", "Various Venues in" vs null).
+
+**Haiku errors seen (fixed in the runbook unless noted)**
+- A summarised WebFetch once returned only 14 diary rows and renamed "Season Opener: Secret Sunrise" to "Secret Sunrise". Fixed with the "verbatim, every row" WebFetch prompt.
+- Once mistyped the diary URL inside a key (`top-training-…`). Fixed: copy `source_url` exactly and check keys.
+- Kept Parkrun once and "Markets" once. Fixed with an explicit rule.
+- AllEvents once used the bare numeric id as `source_key`. Fixed.
+- Ertjiesvlei Plaaskuier (Hemel-en-Aarde Vallei) was dropped in 2 of 6 AllEvents runs; kept in both final runs.
+- Not fixed: venue-only entries with no town (Ficks, Rivergate, Wildekrans) get `town: null`.
+
+**Sample output (one claim each)**
+```json
+{"source":"overstrand","source_key":"https://www.overstrand.gov.za/top-things-to-do-this-weekend/#kleinmond-inniebos-kunstefees-market-2026","source_url":"https://www.overstrand.gov.za/top-things-to-do-this-weekend/","ticket_url":null,"title":"Kleinmond Inniebos Kunstefees Market","venue":"Kleinmond Town Hall","town":"Kleinmond","start":"2026-11-27","end":"2026-11-28","precision":"day","repeat":null,"when_text":null,"estimated":false,"cancelled":false}
+{"source":"overstrand","source_key":"https://www.overstrand.gov.za/~documents/meeting-events-calendar/tourism-events/tourism-november-2026-events/?layout=file#art-exhibition","source_url":"https://www.overstrand.gov.za/~documents/meeting-events-calendar/tourism-events/tourism-november-2026-events/?layout=file","ticket_url":null,"title":"Art Exhibition","venue":"Harold Porter Botanical Gardens","town":"Betty's Bay","start":"2026-11-27","end":"2026-12-01","precision":"day","repeat":null,"when_text":null,"estimated":false,"cancelled":false}
+{"source":"allevents","source_key":"https://allevents.in/hermanus/the-gift-market/200030983394902","source_url":"https://allevents.in/hermanus/the-gift-market/200030983394902","ticket_url":null,"title":"The Gift Market","venue":"1 Curro Road, Sandbaai, 7200 Hermanus, South Africa","town":"Sandbaai","start":"2026-12-11","end":"2027-01-03","precision":"day","repeat":null,"when_text":null,"estimated":false,"cancelled":false}
+```
