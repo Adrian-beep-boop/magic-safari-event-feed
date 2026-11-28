@@ -280,3 +280,12 @@ def test_event_search_keeps_similar_names_apart(run: TestClient) -> None:
     ]
     assert run.get("/events", params={"q": "nothing"}).json() == []
     assert run.get("/editions").status_code == 200
+
+
+def test_no_tags_param_means_no_tag_filter(december: TestClient) -> None:
+    e = add_edition(december, "Untagged Fair", "2026")
+    post_claim(december, e, "seed", start="2026-12-21")
+
+    untagged = by_id(feed(december))[e]
+    assert untagged["event_tags"] == []
+    assert e not in by_id(feed(december, tags=["music"]))
