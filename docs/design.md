@@ -138,7 +138,7 @@ These cases are worked by hand. They become tests against the API, plus a check 
 
 1. **Dec trip.** `GET /editions?from=2026-12-20&to=2026-12-28` returns at least:
    - Hidden Gems Wine Festival, 20 Dec (Quicket)
-   - Sonnet Nationals, 26–29 Dec (Quicket)
+   - Sonnet Nationals, 27–30 Dec (Quicket)
    - Wild Whale Festival, 28 Dec–1 Jan (TicketBee)
    - the Country Market, with occurrences 26 Dec, plus any other Saturday in the window (seed)
 
