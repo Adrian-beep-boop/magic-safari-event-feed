@@ -18,9 +18,15 @@ From the repository root, run this as its own command, changing only the URL. No
 sed '1,/^```python$/d;/^```$/,$d' agents/extract-quicket.md | python3 -I - 'https://www.quicket.co.za/events/south-africa?search=%20hermanus'
 ```
 
+## Date rules
+
+- Convert the JSON-LD times (UTC) to Africa/Johannesburg before taking dates.
+- A 00:00 local time is a date-only entry: take its date as given. Never subtract a day.
+- Under 24 hours and ending after 00:00 the next day is one day: the start date.
+
 ## Then check
 
-The command already converts UTC to South African time, keeps only Overstrand towns, drops past events and merges identically titled consecutive days. Check what it cannot:
+The command already applies the date rules, keeps only Overstrand towns, drops past events and merges identically titled consecutive days. Check what it cannot:
 
 - A skipped locality that is clearly in the Overstrand (a new spelling, a Bot River area farm) is an error: name it, don't invent a claim.
 - One multi-day event listed once per day, across pages or with the day in each title: merge into one claim. Keep the earliest `source_key` and set `end` to the last day.
@@ -34,9 +40,10 @@ Only a JSON list: every claim from every page, copied character for character, m
 
 ```python
 import html, json, re, subprocess, sys
-from datetime import datetime, timedelta, timezone
-SAST = timezone(timedelta(hours=2))
-TODAY = datetime.now(SAST).date()
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+ZONE = ZoneInfo("Africa/Johannesburg")
+TODAY = datetime.now(ZONE).date()
 key = lambda s: re.sub("[^a-z]", "", s.lower())
 TOWNS = {key(name): town for town, names in {
     "Hermanus": "Hermanus", "Onrus": "Onrus,Onrusrivier,Onrus River", "Sandbaai": "Sandbaai,Sand Bay",
@@ -49,7 +56,7 @@ blocks = [json.loads(b, strict=False) for b in re.findall(r"<script[^>]*ld\+json
 if not blocks: sys.exit("ERROR: no JSON-LD on the page")
 events = [e for b in blocks for e in (b if isinstance(b, list) else [b]) if e.get("@type") == "Event"]
 clean = lambda s: " ".join(html.unescape(s or "").split()) or None
-local = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(SAST)
+local = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(ZONE)
 claims, skipped = [], []
 for e in sorted(events, key=lambda e: e.get("startDate") or ""):
     place = e.get("location") or {}
@@ -61,7 +68,7 @@ for e in sorted(events, key=lambda e: e.get("startDate") or ""):
     first = local(e["startDate"])
     last = local(e.get("endDate") or e["startDate"])
     start, end = first.date(), last.date()
-    if last - first < timedelta(days=1): end = start  # running past midnight is still one day
+    if last.time() > time(0) and last - first < timedelta(days=1): end = start  # a night out
     status = e.get("eventStatus", "")
     offers = e.get("offers") or {}
     offer = offers[0] if isinstance(offers, list) else offers
