@@ -52,3 +52,35 @@ def test_claim_text_is_escaped_and_only_web_links_are_links(run: TestClient) -> 
     assert "<script>alert(1)" not in html
     assert "javascript:" not in html
     assert "&lt;b&gt;22 Dec&lt;/b&gt;" in html
+
+
+def test_filters_work_as_a_plain_get_form(december: TestClient) -> None:  # noqa: F811
+    e = add_edition(december, "Onrus Gallery Open Day", "2026")
+    post_claim(december, e, "overstrand", start="2026-12-22")
+
+    # A blank form: every field sent empty, no tags ticked. Every event shows, untagged too.
+    html = page(december, **{"from": "", "to": "", "changed_since": "", "view": ""})
+    assert "Onrus Gallery Open Day" in html
+    assert "Sonnet Nationals" in html
+
+    html = page(december, **DEC_TRIP, tags=["sport", "music"])
+    assert "Sonnet Nationals" in html
+    assert "Wild Whale Festival" in html
+    assert "Onrus Gallery Open Day" not in html
+    assert "Hidden Gems Wine Festival" not in html
+    assert '<input type="date" id="from" name="from" value="2026-12-20">' in html
+    assert 'name="tags" value="sport" checked' in html
+    assert 'name="tags" value="arts">' in html
+    assert "2 events" in html
+
+
+def test_changed_since_takes_a_date(december: TestClient, clock) -> None:  # noqa: F811
+    clock("2026-12-05T08:00:00Z")
+    e = add_edition(december, "Onrus Gallery Open Day", "2026")
+    post_claim(december, e, "overstrand", start="2026-12-22")
+
+    html = page(december, **DEC_TRIP, changed_since="2026-12-01")
+
+    assert "Onrus Gallery Open Day" in html
+    assert "Sonnet Nationals" not in html
+    assert 'name="changed_since" value="2026-12-01"' in html
