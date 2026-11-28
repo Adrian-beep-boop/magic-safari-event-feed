@@ -9,7 +9,7 @@ Read one Overstrand page; return proposed claims as a JSON list. No tags, no mat
 
 ## Fetch (WebFetch; curl fails)
 
-Give WebFetch this prompt: "Return every event row on this page verbatim, under its day heading, with no summarising or omissions." If what comes back is a summary, fetch again.
+For the diary, give WebFetch this prompt: "Return every event row on this page verbatim, under its day heading, with no summarising or omissions." If what comes back is a summary, fetch again.
 
 - `diary`: `https://www.overstrand.gov.za/top-things-to-do-this-weekend/`.
 - `pdf`: on the diary page, find the link "Tourism <Month> <Year> Events" (drop any `auth_player` parameter) and WebFetch it. The returned text is unreadable; Read the saved `.pdf` named in the harness note instead. Ignore the "Annual Events Calendar".
@@ -42,19 +42,22 @@ Only the JSON list. Each item has exactly these fields:
   "source_key": "https://www.overstrand.gov.za/top-things-to-do-this-weekend/#bettys-bay-community-market-2026",
   "source_url": "https://www.overstrand.gov.za/top-things-to-do-this-weekend/",
   "ticket_url": null,
-  "title": "Betty’s Bay Community Market",
+  "title": "Betty's Bay Community Market",
   "venue": "Crassula Hall",
   "town": "Betty's Bay",
   "start": "2026-11-28",
   "end": null,
   "precision": "day",
   "repeat": null,
-  "when_text": "Saturday 28 November 2026, 10:00 – 15:00",
+  "when_text": null,
   "estimated": false,
   "cancelled": false
 }
 ```
 
+Every field must come out the same on every run, or the API records a false change:
+- `title`, `venue`: as printed, except straight quotes (`'`), `-` for any dash, no trailing full stop. `venue` without the town.
+- `town`: the PDF's Town column, or the town at the end of the diary row. None given → null.
+- `when_text`: null. The dates carry it.
 - `end`: null for one day. `precision`: `day`. `repeat`: null.
-- `when_text`: the page's own wording; join collapsed rows with `; `.
 - `cancelled`: true only if the page says so.

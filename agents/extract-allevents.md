@@ -37,13 +37,17 @@ Only the JSON list. Each item has exactly these fields:
   "end": null,
   "precision": "day",
   "repeat": null,
-  "when_text": "Sat Dec 19 2026 at 08:30 am",
+  "when_text": null,
   "estimated": false,
   "cancelled": false
 }
 ```
 
+Every field must come out the same on every run, or the API records a false change:
 - `source_key` = `source_url` = the entry's full event link, never just the numeric id.
-- `title`: as printed. `end`: null for one day; past midnight still ends on the start day.
+- `title`, `venue`: as printed, except straight quotes (`'`), `-` for any dash, no trailing full stop.
+- `town`: an Overstrand town named in the venue or address, else null.
+- `when_text`: null. The dates carry it.
+- `end`: null for one day, including events that run past midnight.
 - `precision`: `day`. `repeat`: `weekly:SAT` / `monthly:1st-FRI` style only if stated, else null.
 - `ticket_url`: null. `cancelled`: true only if the entry says so.
