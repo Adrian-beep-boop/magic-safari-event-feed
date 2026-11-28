@@ -4,6 +4,9 @@ from datetime import date, timedelta
 from html import escape
 from urllib.parse import urlsplit
 
+# The day view builds one block per trip day; longer windows fall back to the list.
+MAX_DAY_VIEW = 92
+
 
 def _day(d: date | str) -> str:
     return (date.fromisoformat(d) if isinstance(d, str) else d).strftime("%a %-d %b")
@@ -11,9 +14,13 @@ def _day(d: date | str) -> str:
 
 def _link(url: str | None, text: str = "") -> str:
     """A link to an http(s) URL, its text the domain unless given. Anything else: no link."""
-    if not url or urlsplit(url).scheme not in ("http", "https"):
+    try:
+        parts = urlsplit(url or "")
+    except ValueError:  # malformed scraped URL, e.g. an unmatched bracket
         return ""
-    text = text or urlsplit(url).hostname.removeprefix("www.")
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    text = text or parts.hostname.removeprefix("www.")
     return f'<a href="{escape(url)}" target="_blank" rel="noopener">{escape(text)}</a>'
 
 
@@ -27,7 +34,12 @@ def _entry(item: dict) -> str:
         shown = when["when_text"] or when["repeat"]
     elif when["precision"] == "month":
         first, last = date.fromisoformat(start), date.fromisoformat(end)
-        shown = f"{first:%b} – {last:%b %Y}" if first.month != last.month else f"{last:%b %Y}"
+        if (first.year, first.month) == (last.year, last.month):
+            shown = f"{last:%b %Y}"
+        elif first.year == last.year:
+            shown = f"{first:%b} – {last:%b %Y}"
+        else:
+            shown = f"{first:%b %Y} – {last:%b %Y}"
     else:
         shown = _day(start) + (f" – {_day(end)}" if end != start else "") + f" {end[:4]}"
         if status == "estimated":
@@ -84,9 +96,10 @@ def render(
         listing = '<p class="muted">Nothing on for these dates and tags.</p>'
     elif view != "day":
         listing = _list(items)
-    elif not (trip_from and trip_to):
-        listing = '<p class="muted">By day needs both trip dates. Showing the list.</p>' + _list(
-            items
+    elif not (trip_from and trip_to) or (trip_to - trip_from).days > MAX_DAY_VIEW:
+        listing = (
+            f'<p class="muted">By day needs both trip dates, at most {MAX_DAY_VIEW} days apart. '
+            "Showing the list.</p>" + _list(items)
         )
     else:
         # One block per trip day; month-precision and dateless editions go in "Any day" first.
@@ -96,8 +109,8 @@ def render(
                 [_entry(i) for i in items if i["when"]["precision"] != "day"],
             )
         ]
-        day = trip_from
-        while day <= trip_to:
+        for n in range((trip_to - trip_from).days + 1):
+            day = trip_from + timedelta(days=n)
             entries = []
             for i in items:
                 w, iso = i["when"], day.isoformat()
@@ -114,7 +127,6 @@ def render(
                         f'<div class="muted"><span>{escape(i["event_name"])}</span> continues</div>'
                     )
             blocks.append((f"<span>{day:%a}</span>{day.day} {day:%b}", entries))
-            day += timedelta(days=1)
         listing = "".join(
             f'<section class="day"><div class="dayhead">{head}</div><div>'
             + (
