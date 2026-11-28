@@ -65,7 +65,7 @@ SQLite through the stdlib `sqlite3` module, raw SQL, no ORM. Ids are readable sl
 | 2 | `quicket` | Official (ticketing) | JSON-LD from `quicket.co.za/events/south-africa?search=%20hermanus` and `&page=2` |
 | 2 | `ticketbee` | Official (ticketing) | `ticketbee.co.za/sitemap.xml`, then `/events/{id}`, which carry JSON-LD |
 | 3 | `overstrand` | Municipality | Model extraction from the weekly diary page and the monthly PDF, fetched with the agent's web tool (curl fails) |
-| 4 | `allevents` | Aggregator | Model extraction from `allevents.in/hermanus/all` |
+| 4 | `allevents` | Aggregator | Model extraction from `allevents.in/hermanus/all` and its month pages (current month + 5), one page per call; the agent's web fetch shows only the first 25 events of a page |
 
 **Month precision** stores `start` as the first day of the first month and `end` as the last day of the last month (whale season 2027: 2027-06-01 to 2027-11-30). **None precision** leaves both null.
 
