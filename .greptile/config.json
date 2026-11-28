@@ -1,0 +1,9 @@
+{
+  "autoReview": ["open"],
+  "effort": "base",
+  "strictness": 2,
+  "commentTypes": ["logic", "syntax", "style"],
+  "excludeAuthors": ["dependabot[bot]", "renovate[bot]"],
+  "ignorePatterns": "uv.lock\ndocs/**\nreports/**\nresearch_notes/**\n**/*.md",
+  "instructions": "Python 3.12, FastAPI, SQLite. This PR gets exactly one review: there is no re-review after fixes, so report every real issue in this pass. Prioritise correctness of the data model (events, editions, source claims), date handling (one-off, recurring, ongoing, season, TBC), idempotent writes, and API ergonomics for LLM agents. Skip cosmetic nits that ruff already enforces."
+}

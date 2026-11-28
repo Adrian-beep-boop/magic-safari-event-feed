@@ -1,0 +1,26 @@
+# Homework brief (not ours to publish)
+Magic Safari homework - Event Feed.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local data
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+
+# Claude Code local state
+.claude/settings.local.json
+.claude/.cc-writes/
+
+# OS
+.DS_Store
