@@ -2,7 +2,7 @@
 
 A feed of what is on in Hermanus, South Africa (festivals, concerts, matches, markets, long-running shows and seasons like whale season) for travel planners and the agents that help them.
 
-**Status:** foundations only. The design is in progress: see [docs/plan-draft.md](docs/plan-draft.md).
+**Status:** design settled, build not started. Design: [docs/design.md](docs/design.md) · glossary: [CONTEXT.md](CONTEXT.md) · build plan: [docs/plan-draft.md](docs/plan-draft.md).
 
 ## Stack
 
@@ -23,7 +23,8 @@ curl localhost:8000/health
 | `src/event_feed/` | Application code |
 | `tests/` | Tests |
 | `agents/` | Runbook prompts for the data-processing agents |
-| `docs/` | Plan, design and research |
+| `docs/` | Design, ADRs, build plan, UI style, research |
+| `CONTEXT.md` | Domain glossary |
 | `reports/`, `research_notes/` | Background domain research |
 | `CLAUDE.md` | Directives for coding agents, including the PR review workflow |
 

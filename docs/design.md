@@ -1,0 +1,139 @@
+# Design
+
+The source of truth for what we are building. Terms are defined in [`CONTEXT.md`](../CONTEXT.md); the why behind hard-to-reverse choices is in [`adr/`](adr/). Background research: [domain report](../reports/Hermanus%20event%20feed%20domain.md), [technical research](research/technical-apis-and-classification.md), [tracer checks](research/tracer-checks.md).
+
+## Summary
+
+The problem is **keeping dated, sourced claims about Overstrand events current over months**, for planners who look again later and forward what they see under their own brand. Agents read five sources each week and write **Claims** through a small REST API. The API stores them append-only, ranks sources, and derives each **Edition**'s dates and **Status** at read time. Planners read one HTML page; agents read the same data as JSON.
+
+## Principles
+
+Each is a rule, and what we accept by choosing it.
+
+1. **Claims are append-only** ([ADR 0001](adr/0001-append-only-claims.md)). *Accept:* reads pick "current" with `superseded_at IS NULL`; no claim is ever edited.
+2. **Derive, don't store.** Status, shown dates and "changed since" are computed per request from claims and today's date. *Accept:* a little work on every read, no scheduled jobs, nothing goes stale.
+3. **The official source wins.** Ranked sources replace a "sources disagree" label. *Accept:* a planner never sees the aggregator's competing dates; agents still get them as `other_claims`.
+4. **The service never fetches; agents ingest** ([ADR 0002](adr/0002-agents-do-all-ingestion.md)). *Accept:* agents do mechanical JSON-LD reading too.
+5. **Agents judge, the database guarantees.** Matching a new listing to an event is the agent's call; once a source URL is linked to an edition the link sticks, and an identical claim is a no-op. *Accept:* the first sighting of a listing needs judgement; every later run is deterministic.
+
+## Data model
+
+SQLite through the stdlib `sqlite3` module, raw SQL, no ORM. Ids are readable slugs (`fynarts`, `fynarts-2027`), not UUIDs.
+
+| Table | Columns | Notes |
+|---|---|---|
+| `event` | `id`, `name`, `description`, `tags` (JSON list), `created_at` | Tags from the fixed set: family, food & wine, arts, sport, nature, music. |
+| `edition` | `id`, `event_id`, `label` (e.g. "2027"), `created_at` | Holds no dates. Its dates come from its claims. |
+| `claim` | `id`, `edition_id`, `source`, `source_key`, `source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision` (`day`/`month`/`none`), `repeat`, `when_text`, `estimated`, `cancelled`, `content_hash`, `first_seen_at`, `last_seen_at`, `superseded_at`, `first_run_id`, `last_run_id` | `content_hash` covers every field a source states. `source_key` identifies the listing within its source: the URL for one-page-per-event sources (Quicket, TicketBee, AllEvents event links), URL + normalised title for list pages (Overstrand diary/PDF, seed). |
+| `run` | `id`, `started_at`, `finished_at`, `runbook_version`, `sources` (JSON list), `notes`, `new`, `changed`, `unchanged` | Counts are kept up to date by `POST /claims`. |
+
+**Sources** are a constant in code, not a table. Highest rank first:
+
+| Rank | Source id | Kind | How the agent reads it |
+|---|---|---|---|
+| 1 | `seed` | Official (organiser-confirmed, hand-entered) | `agents/seed.md`, about 5 records |
+| 2 | `quicket` | Official (ticketing) | JSON-LD from `quicket.co.za/events/south-africa?search=%20hermanus` and `&page=2` |
+| 2 | `ticketbee` | Official (ticketing) | `ticketbee.co.za/sitemap.xml`, then `/events/{id}`, which carry JSON-LD |
+| 3 | `overstrand` | Municipality | Model extraction from the weekly diary page and the monthly PDF, fetched with the agent's web tool (curl fails) |
+| 4 | `allevents` | Aggregator | Model extraction from `allevents.in/hermanus/all` |
+
+**Month precision** stores `start` as the first day of the first month and `end` as the last day of the last month (whale season 2027: 2027-06-01 to 2027-11-30). **None precision** leaves both null.
+
+**The When repeat** is either `weekly:SAT` or `monthly:1st-FRI`, bounded by the claim's `start` and `end`. An open `end` means the repeat continues indefinitely.
+
+### Derivation rules (pure functions, the riskiest code)
+
+- **Current claims**: the claims for an edition where `superseded_at IS NULL`, one per (source, source_key).
+- **Winning claim**: a non-estimated claim beats an estimated one; then the best source rank; if still tied, the one with the latest `first_seen_at` wins. The shown When, the ticket link, the source link and "last checked" (`last_seen_at`) all come from this claim. The other current claims are returned as `other_claims`. If the winner has no `ticket_url`, the ticket link falls back to the best-ranked `ticket_url` among the other current claims.
+- **Status**, checked in this order:
+  1. Cancelled, if the winning claim is cancelled.
+  2. Past, if the end (or the start when there is no end) is before today. Never Past when the dates are null or a repeat has an open end.
+  3. To be announced, if the precision is `none`.
+  4. Expected, if the winning claim is `estimated`.
+  5. Confirmed otherwise.
+- **Overlap with a trip window**: a day-precision claim overlaps when its date range intersects the window. A month-precision claim overlaps when the window touches any of its months. A repeat overlaps if at least one occurrence falls inside the window, and the response lists those occurrence dates.
+- **Changed since T**: an edition has changed if any of its claims has `first_seen_at > T`. Brand-new editions count as changed.
+
+### Writing a claim (`POST /claims`)
+
+1. If `(source, source_key)` is already linked to a different edition, return 409 and name that edition. This is the sticky link.
+2. If the current claim for this (edition, source, source_key) has the same `content_hash`, bump `last_seen_at` and `last_run_id`, and count the claim as unchanged.
+3. If the hash differs, insert the new row, stamp `superseded_at` on the old one, and count it as changed.
+4. If there is no current claim for this (edition, source, source_key), insert one and count it as new.
+
+## API
+
+The contract is the OpenAPI document at `/docs`. Writes need `Authorization: Bearer $EVENT_FEED_TOKEN`; reads are open.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /editions?from&to&tags&changed_since` | The feed. Each item has the edition, event, status, shown When (with occurrences), source link, ticket link, last checked and `other_claims` |
+| `GET /events?q=` | Search by name, used for matching |
+| `POST /events` · `POST /events/{id}/editions` | Create an event or an edition |
+| `POST /claims` | Idempotent claim write (above) |
+| `POST /runs` · `PATCH /runs/{id}` | Open and close a run |
+| `GET /` | Planner page: trip dates, tag and "changed since" filters, and a ticket link on each row. Style: [`ui-style.md`](ui-style.md) |
+| `GET /health` | Railway health check |
+
+Agent-friendly conventions, from Anthropic's *Writing tools for agents*:
+- Error messages say what to do next, for example "this TicketBee listing is already linked to `wild-whale-festival-2026`; post the claim to that edition".
+- Responses are compact by default.
+- Every field name is unambiguous.
+
+## Agents
+
+Runbooks live in `agents/`. They run by hand in Claude Code, on the subscription.
+
+| Agent | Model | Does | Returns |
+|---|---|---|---|
+| `orchestrator` | Session model | Opens a run, dispatches the extractors in parallel, sends new events to the classifier, matches every claim to an edition (searching first, creating only if nothing matches), POSTs, then closes the run | Run summary |
+| `extract-<source>` ×4 | Haiku | Fetches one source and reads its JSON-LD or extracts from the page, one page per call. Drops anything outside the Overstrand towns (Hermanus, Onrus, Sandbaai, Vermont, Stanford, Gansbaai, Kleinmond, Betty's Bay, Pringle Bay, Rooi-Els, Hawston, Fisherhaven, Bot River area) and anything already past | Proposed claims as JSON. No tags, no matching |
+| `classify` | Haiku | Tags all new events in one batch, using keyword rules first and judgement for whatever is left | Tags per event |
+
+Extractors must handle these known traps:
+- Multi-day events are sometimes listed once per day. Collapse them into one claim.
+- Some listings have no year. Infer it from context, or drop the listing.
+- Stale listings from past years stay online. Drop anything that is past.
+- Sources disagree. For example, Kalfiefees 2026 is 5–10 Aug in one source and 1–10 Aug in another. Post both claims and let the ranking decide.
+
+Seed claims (`agents/seed.md`) are posted by the orchestrator with `source: seed`.
+
+## How it is checked
+
+These cases are worked by hand. They become tests against the API, plus a check on the first real run.
+
+1. **Dec trip.** `GET /editions?from=2026-12-20&to=2026-12-28` returns at least:
+   - Hidden Gems Wine Festival, 20 Dec (Quicket)
+   - Sonnet Nationals, 26–29 Dec (Quicket)
+   - Wild Whale Festival, 28 Dec–1 Jan (TicketBee)
+   - the Country Market, with occurrences 26 Dec, plus any other Saturday in the window (seed)
+
+   Every item has a source link and a last-checked time. Whale season (Jun–Nov) is **not** in the results.
+2. **Similar names.** The Wild Whale Festival and the Hermanus Whale Festival are separate events.
+3. **Ranking.** FynArts 2027 has a seed claim for 24 Jun–4 Jul and an AllEvents claim for 6–14 Jun. The feed shows 24 Jun–4 Jul, with AllEvents in `other_claims`.
+4. **Re-run.** A second run with no source changes leaves the claim row count the same, records only unchanged claims, and reports nothing under `changed_since` = the time of run 1.
+5. **False match.** "Muneeb Hermans" in Cape Town, on Quicket page 2, is never posted.
+6. **Expected.** The Hermanus Whale Festival 2027 has only a seed claim, month-precision Oct 2027 and estimated. It shows as Expected in an Oct 2027 window.
+7. **Confirmation beats estimate.** Quicket then posts confirmed dates for the same edition. The feed shows Confirmed with Quicket's dates, even though `seed` outranks Quicket.
+8. **List pages.** Two events taken from the same Overstrand diary page both post without a 409.
+
+## Scale
+
+| Part | Cost | At much larger scale |
+|---|---|---|
+| Claim rows | About events × sources × (1 + real changes) | All of South Africa comes to about 200k rows, which SQLite handles easily |
+| Current-claim lookup and `POST /claims` | O(log N), using an index on (edition, source) where `superseded_at IS NULL` | — |
+| Feed and "changed since" | O(log N + k), using indexes on the current claim's dates and on `first_seen_at`. Repeats are expanded only for the few recurring editions | — |
+| `GET /events?q=` | O(E) scan | Switch to SQLite FTS5 at about 10k events |
+| Agent run | O(pages read). This is the real cost | Skip extraction for pages whose hash hasn't changed. Run one region per run |
+
+## Cost
+
+The build and first runs used the Claude subscription, so the marginal cost was $0.
+
+A weekly production run on the API would cost about $1–2, nearly all of it the orchestrator. Haiku 5.5 is priced at $0.10 / $0.50 per MTok; prompts over 100k tokens cost 5×, so we send one page per call. Haiku extraction and classification together come to about 1–2¢. JSON-LD sources need no extraction at all. Jev (TypeSafe's classifier) was considered and rejected: it only labels, and the hard part is extraction.
+
+## Open decisions
+
+- **To-be-announced editions in a date query.** They have no dates, so no window can match them. Recommendation, which the build implements: return them in a separate `to_be_announced` list on every feed response. *Example:* the Kalfiefees 2027 edition has no dates yet. With this choice, a planner querying any 2027 window sees "Kalfiefees 2027: to be announced". Without it, the planner never learns it exists.
+- **Crowds and disruption.** Out of scope for v1.
