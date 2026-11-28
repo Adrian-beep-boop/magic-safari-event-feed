@@ -141,19 +141,22 @@ def _occurrences_in(c: dict, lo: date, hi: date | None) -> list[str]:
 
 
 def _repeat_dates(repeat: str, start: date):
-    """Every date of `repeat` on or after `start`, without end."""
+    """Every date of `repeat` on or after `start`, up to the last date Python can hold."""
     kind, rule = repeat.split(":")
-    if kind == "weekly":
-        day = start + timedelta((WEEKDAYS.index(rule) - start.weekday()) % 7)
+    try:
+        if kind == "weekly":
+            day = start + timedelta((WEEKDAYS.index(rule) - start.weekday()) % 7)
+            while True:
+                yield day
+                day += timedelta(7)
+        ordinal, weekday = rule.split("-")
+        n, wd = ORDINALS.index(ordinal), WEEKDAYS.index(weekday)
+        year, month = start.year, start.month
         while True:
-            yield day
-            day += timedelta(7)
-    ordinal, weekday = rule.split("-")
-    n, wd = ORDINALS.index(ordinal), WEEKDAYS.index(weekday)
-    year, month = start.year, start.month
-    while True:
-        first = date(year, month, 1)
-        day = first + timedelta((wd - first.weekday()) % 7 + 7 * n)
-        if day >= start:
-            yield day
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+            first = date(year, month, 1)
+            day = first + timedelta((wd - first.weekday()) % 7 + 7 * n)
+            if day >= start:
+                yield day
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    except (OverflowError, ValueError):  # past 9999-12-31
+        return

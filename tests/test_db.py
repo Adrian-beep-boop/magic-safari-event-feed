@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from event_feed import db
 from event_feed.api.app import app
 
-NOW = "2026-11-28T10:00:00Z"
+NOW = "2026-11-28T10:00:00.000000Z"
 
 
 @pytest.fixture

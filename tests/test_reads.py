@@ -99,7 +99,7 @@ def test_dec_trip(december: TestClient) -> None:
     for item in items:
         assert item["status"] == "confirmed"
         assert item["source_url"].startswith("https://")
-        assert item["last_checked"] == "2026-11-28T10:00:00Z"
+        assert item["last_checked"] == "2026-11-28T10:00:00.000000Z"
     gems = by_id(items)["hidden-gems-wine-festival-2026"]
     assert gems["ticket_url"] == "https://quicket.example/gems"
     assert gems["when"]["start"] == "2026-12-20"
@@ -175,7 +175,7 @@ def test_ended_edition_is_absent_without_from(run: TestClient) -> None:
 
 def test_today_comes_from_the_server_clock(december: TestClient, clock) -> None:
     assert "sonnet-nationals-2026" in by_id(feed(december))
-    clock("2027-01-10T10:00:00Z")
+    clock("2027-01-10T10:00:00.000000Z")
     assert "sonnet-nationals-2026" not in by_id(feed(december))
 
 
@@ -221,10 +221,10 @@ def test_rerun_changes_nothing_since_run_one(run: TestClient, clock) -> None:
         post_claim(run, dateless, "seed", run_id, precision="none")
 
     post_all(1)
-    run_one = "2026-11-28T10:00:00Z"
+    run_one = "2026-11-28T10:00:00.000000Z"
     assert len(feed(run)) == 2
 
-    clock("2026-12-05T10:00:00Z")
+    clock("2026-12-05T10:00:00.000000Z")
     run_two = open_run(run)
     post_all(run_two)
     assert claim_count() == 2
@@ -232,12 +232,12 @@ def test_rerun_changes_nothing_since_run_one(run: TestClient, clock) -> None:
     assert (counts["new"], counts["changed"], counts["unchanged"]) == (0, 0, 2)
     assert feed(run, changed_since=run_one) == []
 
-    clock("2026-12-12T10:00:00Z")
+    clock("2026-12-12T10:00:00.000000Z")
     post_claim(run, dated, "quicket", run_two, start="2026-12-27")
     post_claim(run, dateless, "allevents", run_two, precision="none")
     changed = feed(run, changed_since=run_one)
     assert [i["edition_id"] for i in changed] == ["sonnet-nationals-2026", "aardvark-fair-2027"]
-    assert feed(run, changed_since="2026-12-12T10:00:00Z") == []
+    assert feed(run, changed_since="2026-12-12T10:00:00.000000Z") == []
     # Any UTC offset is accepted: 11:00+02:00 is 09:00Z, before the change.
     assert len(feed(run, changed_since="2026-12-12T11:00:00+02:00")) == 2
 
