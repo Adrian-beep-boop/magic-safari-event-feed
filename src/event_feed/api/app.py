@@ -3,17 +3,18 @@ import os
 import re
 import secrets
 import unicodedata
+from collections import defaultdict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
 
 from event_feed import db
-from event_feed.derive import ORDINALS, SOURCE_RANKS, WEEKDAYS
+from event_feed.derive import ORDINALS, SOURCE_RANKS, WEEKDAYS, derive_edition, sort_key
 
 
 @asynccontextmanager
@@ -183,6 +184,60 @@ class ClaimOut(BaseModel):
     edition_id: str
 
 
+class When(BaseModel):
+    start: str | None = Field(
+        description="First day (YYYY-MM-DD). For month precision, the 1st of the first month. "
+        "Null when precision is 'none'."
+    )
+    end: str | None = Field(
+        description="Last day. Null means start day only, or open-ended for a repeat."
+    )
+    precision: str = Field(description="'day', 'month', or 'none' (no dates known yet).")
+    repeat: str | None = Field(description="'weekly:SAT' or 'monthly:1st-FRI', or null.")
+    when_text: str | None = Field(description="The source's own date wording.")
+    occurrences: list[str] | None = Field(
+        description="For a repeat: its dates inside the window, or only the next one when the "
+        "window has no end. Null when there is no repeat."
+    )
+
+
+class OtherClaim(BaseModel):
+    source: str = Field(description="Source of this losing current claim.")
+    source_url: str | None = Field(description="Page the claim was read from.")
+    ticket_url: str | None = Field(description="Where this source sells tickets.")
+    title: str = Field(description="The listing's title, as this source gives it.")
+    start: str | None = Field(description="First day this source gives.")
+    end: str | None = Field(description="Last day this source gives.")
+    precision: str = Field(description="'day', 'month' or 'none'.")
+    repeat: str | None = Field(description="This source's repeat rule, or null.")
+    when_text: str | None = Field(description="This source's own date wording.")
+    estimated: bool = Field(description="True if based only on earlier years.")
+    cancelled: bool = Field(description="True if this source says it is off.")
+    last_checked: str = Field(description="When this claim was last seen (UTC).")
+
+
+class FeedItem(BaseModel):
+    edition_id: str = Field(description="Edition id, e.g. 'fynarts-2027'.")
+    edition_label: str = Field(description="Which occurrence, usually the year.")
+    event_id: str = Field(description="Event id, e.g. 'fynarts'.")
+    event_name: str = Field(description="Event name, without year.")
+    event_tags: list[str] = Field(description="The event's tags.")
+    status: Literal["estimated", "announced", "confirmed", "cancelled"] = Field(
+        description="'estimated': happened last year, nothing announced. 'announced': "
+        "happening, no dates yet. 'confirmed': happening, with dates. 'cancelled': called off."
+    )
+    when: When = Field(description="The dates shown, from the winning claim.")
+    source: str = Field(description="Source of the winning claim.")
+    source_url: str | None = Field(description="Page the winning claim was read from.")
+    ticket_url: str | None = Field(
+        description="Where to buy tickets: the winning claim's, else the best-ranked other one."
+    )
+    last_checked: str = Field(description="When the winning claim was last seen (UTC).")
+    other_claims: list[OtherClaim] = Field(
+        description="The edition's other current claims, which lost to the winner."
+    )
+
+
 # Routes
 
 
@@ -273,6 +328,47 @@ def post_claim(body: ClaimIn, response: Response) -> ClaimOut:
     if result == "unchanged":
         response.status_code = 200
     return ClaimOut(result=result, claim_id=claim_id, edition_id=body.edition_id)
+
+
+def feed(from_: date | None = None, to: date | None = None) -> list[dict]:
+    """The feed: every edition that overlaps the window, as derived, in feed order.
+
+    Today comes from `now()`. `GET /editions` and `GET /` both call this.
+    """
+    today = date.fromisoformat(now()[:10])
+    with closing(db.connect()) as conn:
+        editions = db.list_editions(conn)
+        claims = defaultdict(list)
+        for claim in db.current_claims(conn):
+            claims[claim["edition_id"]].append(claim)
+    items = []
+    for edition in editions:
+        shown = derive_edition(claims[edition["id"]], from_, to, today)
+        if shown:
+            items.append(
+                shown
+                | {
+                    "edition_id": edition["id"],
+                    "edition_label": edition["label"],
+                    "event_id": edition["event_id"],
+                    "event_name": edition["event_name"],
+                    "event_tags": json.loads(edition["event_tags"]),
+                }
+            )
+    return sorted(items, key=lambda item: (sort_key(item), item["event_name"]))
+
+
+@app.get("/editions")
+def get_editions(
+    from_: Annotated[
+        date | None,
+        Query(alias="from", description="First day of the trip. Default: today."),
+    ] = None,
+    to: Annotated[date | None, Query(description="Last day of the trip. Default: no end.")] = None,
+) -> list[FeedItem]:
+    """The feed: what is on in the window, one list, dated editions by first date, then
+    dateless (announced) ones last."""
+    return feed(from_, to)
 
 
 app.include_router(writes)

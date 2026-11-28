@@ -229,3 +229,20 @@ def write_claim(
             claim_id = insert_claim(conn, claim, run_id=run_id, now=now)
         conn.execute(f"UPDATE run SET {result} = {result} + 1 WHERE id = ?", (run_id,))
     return result, claim_id
+
+
+# Reads for the feed and event search.
+
+
+def list_editions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Every edition with its event: id, label, event_id, event_name, event_tags (JSON)."""
+    rows = conn.execute(
+        "SELECT ed.id, ed.label, ev.id AS event_id, ev.name AS event_name,"
+        " ev.tags AS event_tags FROM edition ed JOIN event ev ON ev.id = ed.event_id"
+    )
+    return [dict(row) for row in rows]
+
+
+def current_claims(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Every current claim (superseded_at IS NULL)."""
+    return [dict(row) for row in conn.execute("SELECT * FROM claim WHERE superseded_at IS NULL")]
