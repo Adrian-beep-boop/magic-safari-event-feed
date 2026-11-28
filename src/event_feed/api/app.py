@@ -3,17 +3,18 @@ import os
 import re
 import secrets
 import unicodedata
-from collections.abc import AsyncIterator
+from collections import defaultdict
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, closing
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
 
 from event_feed import db
-from event_feed.derive import ORDINALS, SOURCE_RANKS, WEEKDAYS
+from event_feed.derive import ORDINALS, SOURCE_RANKS, WEEKDAYS, derive_edition, sort_key
 
 
 @asynccontextmanager
@@ -80,11 +81,11 @@ class RunClose(BaseModel):
 
 class RunOut(BaseModel):
     id: int = Field(description="Run id. Send it as `run_id` with every claim of this run.")
-    started_at: str
+    started_at: str = Field(description="When the run was opened (UTC).")
     finished_at: str | None = Field(description="Null until the run is closed.")
-    runbook_version: str
-    sources: list[str]
-    notes: str | None
+    runbook_version: str = Field(description="Runbook version the run follows.")
+    sources: list[str] = Field(description="Source ids the run reads.")
+    notes: str | None = Field(description="Free-text notes, or null.")
     new: int = Field(description="Claims this run posted that were new.")
     changed: int = Field(description="Claims this run posted that superseded an earlier one.")
     unchanged: int = Field(description="Claims this run posted that matched the current one.")
@@ -100,11 +101,11 @@ class EventIn(BaseModel):
 
 
 class EventOut(BaseModel):
-    id: str
-    name: str
-    description: str | None
-    tags: list[str]
-    created_at: str
+    id: str = Field(description="Event id. Create its editions under it.")
+    name: str = Field(description="Event name, without year.")
+    description: str | None = Field(description="One or two sentences, or null.")
+    tags: list[str] = Field(description="The event's tags.")
+    created_at: str = Field(description="When the event was created (UTC).")
 
 
 class EditionIn(BaseModel):
@@ -117,9 +118,9 @@ class EditionIn(BaseModel):
 
 class EditionOut(BaseModel):
     id: str = Field(description="Edition id. Send it as `edition_id` with claims.")
-    event_id: str
-    label: str
-    created_at: str
+    event_id: str = Field(description="The event this is an edition of.")
+    label: str = Field(description="Which occurrence, usually the year.")
+    created_at: str = Field(description="When the edition was created (UTC).")
 
 
 class ClaimIn(BaseModel):
@@ -180,7 +181,74 @@ class ClaimOut(BaseModel):
         "identical, only last-seen time and run updated."
     )
     claim_id: int = Field(description="The current claim's id.")
-    edition_id: str
+    edition_id: str = Field(description="The edition the claim is about.")
+
+
+class When(BaseModel):
+    start: str | None = Field(
+        description="First day (YYYY-MM-DD). For month precision, the 1st of the first month. "
+        "Null when precision is 'none'."
+    )
+    end: str | None = Field(
+        description="Last day. Null means start day only, or open-ended for a repeat."
+    )
+    precision: str = Field(description="'day', 'month', or 'none' (no dates known yet).")
+    repeat: str | None = Field(description="'weekly:SAT' or 'monthly:1st-FRI', or null.")
+    when_text: str | None = Field(description="The source's own date wording.")
+    occurrences: list[str] | None = Field(
+        description="For a repeat: its dates inside the window, or only the next one when the "
+        "window has no end. Null when there is no repeat."
+    )
+
+
+class OtherClaim(BaseModel):
+    source: str = Field(description="Source of this losing current claim.")
+    source_url: str | None = Field(description="Page the claim was read from.")
+    ticket_url: str | None = Field(description="Where this source sells tickets.")
+    title: str = Field(description="The listing's title, as this source gives it.")
+    start: str | None = Field(description="First day this source gives.")
+    end: str | None = Field(description="Last day this source gives.")
+    precision: str = Field(description="'day', 'month' or 'none'.")
+    repeat: str | None = Field(description="This source's repeat rule, or null.")
+    when_text: str | None = Field(description="This source's own date wording.")
+    estimated: bool = Field(description="True if based only on earlier years.")
+    cancelled: bool = Field(description="True if this source says it is off.")
+    last_checked: str = Field(description="When this claim was last seen (UTC).")
+
+
+class FeedItem(BaseModel):
+    edition_id: str = Field(description="Edition id, e.g. 'fynarts-2027'.")
+    edition_label: str = Field(description="Which occurrence, usually the year.")
+    event_id: str = Field(description="Event id, e.g. 'fynarts'.")
+    event_name: str = Field(description="Event name, without year.")
+    event_tags: list[str] = Field(description="The event's tags.")
+    status: Literal["estimated", "announced", "confirmed", "cancelled"] = Field(
+        description="'estimated': happened last year, nothing announced. 'announced': "
+        "happening, no dates yet. 'confirmed': happening, with dates. 'cancelled': called off."
+    )
+    when: When = Field(description="The dates shown, from the winning claim.")
+    source: str = Field(description="Source of the winning claim.")
+    source_url: str | None = Field(description="Page the winning claim was read from.")
+    ticket_url: str | None = Field(
+        description="Where to buy tickets: the winning claim's, else the best-ranked other one."
+    )
+    last_checked: str = Field(description="When the winning claim was last seen (UTC).")
+    other_claims: list[OtherClaim] = Field(
+        description="The edition's other current claims, which lost to the winner."
+    )
+
+
+class EditionRef(BaseModel):
+    id: str = Field(description="Edition id. Post claims about this occurrence to it.")
+    label: str = Field(description="Which occurrence, usually the year, or 'ongoing'.")
+
+
+class EventMatch(BaseModel):
+    id: str = Field(description="Event id. Create a new edition under it if none fits.")
+    name: str = Field(description="Event name, without year.")
+    description: str | None = Field(description="One or two sentences, or null.")
+    tags: list[str] = Field(description="The event's tags.")
+    editions: list[EditionRef] = Field(description="The event's editions, by label.")
 
 
 # Routes
@@ -273,6 +341,81 @@ def post_claim(body: ClaimIn, response: Response) -> ClaimOut:
     if result == "unchanged":
         response.status_code = 200
     return ClaimOut(result=result, claim_id=claim_id, edition_id=body.edition_id)
+
+
+def feed(
+    from_: date | None = None,
+    to: date | None = None,
+    tags: Sequence[str] = (),
+    changed_since: datetime | None = None,
+) -> list[dict]:
+    """The feed: every edition that overlaps the window, as derived, in feed order.
+
+    `tags` matches any. Today comes from `now()`. `GET /editions` and `GET /` both call this.
+    """
+    today = date.fromisoformat(now()[:10])
+    since = None
+    if changed_since:
+        if changed_since.tzinfo is None:
+            changed_since = changed_since.replace(tzinfo=UTC)
+        since = changed_since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with closing(db.connect()) as conn:
+        editions = db.list_editions(conn, tags=tags, changed_since=since)
+        claims = defaultdict(list)
+        for claim in db.current_claims(conn):
+            claims[claim["edition_id"]].append(claim)
+    items = []
+    for edition in editions:
+        shown = derive_edition(claims[edition["id"]], from_, to, today)
+        if shown:
+            items.append(
+                shown
+                | {
+                    "edition_id": edition["id"],
+                    "edition_label": edition["label"],
+                    "event_id": edition["event_id"],
+                    "event_name": edition["event_name"],
+                    "event_tags": json.loads(edition["event_tags"]),
+                }
+            )
+    return sorted(items, key=lambda item: (sort_key(item), item["event_name"]))
+
+
+@app.get("/editions")
+def get_editions(
+    from_: Annotated[
+        date | None,
+        Query(alias="from", description="First day of the trip. Default: today."),
+    ] = None,
+    to: Annotated[date | None, Query(description="Last day of the trip. Default: no end.")] = None,
+    tags: Annotated[
+        list[Tag] | None,
+        Query(description="Repeat to filter by tags: editions whose event has any of them."),
+    ] = None,
+    changed_since: Annotated[
+        datetime | None,
+        Query(
+            description="Only editions with a claim first seen after this time, e.g. your "
+            "last look or the start of the last run. ISO 8601; UTC if no offset."
+        ),
+    ] = None,
+) -> list[FeedItem]:
+    """The feed: what is on in the window, one list, dated editions by first date, then
+    editions without dates last."""
+    return feed(from_, to, tags or (), changed_since)
+
+
+@app.get("/events")
+def search_events(
+    q: Annotated[
+        str, Query(description="Part of the event name, any case. Empty lists every event.")
+    ] = "",
+) -> list[EventMatch]:
+    """Find events by name before creating one. Similar names can be different events
+    (Wild Whale Festival is not the Hermanus Whale Festival): check the editions."""
+    with closing(db.connect()) as conn:
+        events = db.search_events(conn, q)
+    return [EventMatch(**e | {"tags": json.loads(e["tags"])}) for e in events]
 
 
 app.include_router(writes)
