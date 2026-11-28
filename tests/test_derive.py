@@ -74,7 +74,20 @@ def test_check_3_best_source_rank_wins():
     assert item["source"] == "seed"
     assert item["source_url"] == "s"
     assert [c["source"] for c in item["other_claims"]] == ["allevents"]
-    assert item["other_claims"][0]["start"] == "2027-06-06"
+    assert item["other_claims"][0] == {
+        "source": "allevents",
+        "source_url": "a",
+        "ticket_url": None,
+        "title": "X",
+        "start": "2027-06-06",
+        "end": "2027-06-14",
+        "precision": "day",
+        "repeat": None,
+        "when_text": None,
+        "estimated": False,
+        "cancelled": False,
+        "last_checked": "2026-11-20T00:00:00Z",
+    }
 
 
 def test_window_uses_only_winning_dates():
@@ -306,6 +319,11 @@ def test_repeat_stops_at_claim_end():
     item = derive([bounded], date(2026, 12, 1), date(2027, 1, 31))
     assert item["when"]["occurrences"] == ["2026-12-05", "2026-12-12", "2026-12-19"]
     assert derive([bounded], date(2026, 12, 20)) is None
+
+
+def test_bounded_repeat_without_to_lists_only_next_occurrence():
+    bounded = claim(start="2026-12-05", end="2026-12-19", repeat="weekly:SAT")
+    assert derive([bounded])["when"]["occurrences"] == ["2026-12-05"]
 
 
 def test_monthly_first_friday_across_month_boundary():

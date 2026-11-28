@@ -4,7 +4,7 @@ See docs/design.md, "Derivation rules". No database, no FastAPI, stdlib only.
 """
 
 from datetime import date, timedelta
-from itertools import takewhile
+from itertools import islice, takewhile
 
 # Highest rank first. The schema's CHECK (source IN ...) list must match.
 SOURCE_RANKS = {"seed": 1, "quicket": 2, "ticketbee": 2, "overstrand": 3, "allevents": 4}
@@ -12,24 +12,10 @@ SOURCE_RANKS = {"seed": 1, "quicket": 2, "ticketbee": 2, "overstrand": 3, "allev
 WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 ORDINALS = ["1st", "2nd", "3rd", "4th"]
 
-# The claim fields shown for each entry in other_claims.
-OTHER_CLAIM_FIELDS = (
-    "source",
-    "source_url",
-    "ticket_url",
-    "title",
-    "start",
-    "end",
-    "precision",
-    "repeat",
-    "when_text",
-    "estimated",
-    "cancelled",
-    "last_seen_at",
-)
 
-
-def derive_edition(claims: list[dict], from_: date | None, to: date | None, today: date):
+def derive_edition(
+    claims: list[dict], from_: date | None, to: date | None, today: date
+) -> dict | None:
     """What the planner sees for one edition, or None if it is outside the window.
 
     `claims` are the edition's current claims as dicts keyed by the claim table's columns.
@@ -71,7 +57,25 @@ def derive_edition(claims: list[dict], from_: date | None, to: date | None, toda
         "source_url": win["source_url"],
         "ticket_url": ticket_url,
         "last_checked": win["last_seen_at"],
-        "other_claims": [{k: c[k] for k in OTHER_CLAIM_FIELDS} for c in others],
+        "other_claims": [_other_claim(c) for c in others],
+    }
+
+
+def _other_claim(c: dict) -> dict:
+    """A losing current claim, compact, for agents that want the competing dates."""
+    return {
+        "source": c["source"],
+        "source_url": c["source_url"],
+        "ticket_url": c["ticket_url"],
+        "title": c["title"],
+        "start": c["start"],
+        "end": c["end"],
+        "precision": c["precision"],
+        "repeat": c["repeat"],
+        "when_text": c["when_text"],
+        "estimated": bool(c["estimated"]),
+        "cancelled": bool(c["cancelled"]),
+        "last_checked": c["last_seen_at"],
     }
 
 
@@ -123,15 +127,12 @@ def _overlaps(c: dict, lo: date, hi: date | None) -> bool:
 
 def _occurrences_in(c: dict, lo: date, hi: date | None) -> list[str]:
     """Occurrence dates in the window. Without `hi`, only the next one."""
-    start = max(date.fromisoformat(c["start"]), lo)
-    end = date.fromisoformat(c["end"]) if c["end"] else None
-    limit = min(d for d in (end, hi) if d) if (end or hi) else None
-    days = _repeat_dates(c["repeat"], start)
-    if limit is None:
-        found = [next(days)]
-    else:
-        found = list(takewhile(lambda d: d <= limit, days))
-    return [d.isoformat() for d in found]
+    days = _repeat_dates(c["repeat"], max(date.fromisoformat(c["start"]), lo))
+    if c["end"]:
+        end = date.fromisoformat(c["end"])
+        days = takewhile(lambda d: d <= end, days)
+    days = islice(days, 1) if hi is None else takewhile(lambda d: d <= hi, days)
+    return [d.isoformat() for d in days]
 
 
 def _repeat_dates(repeat: str, start: date):
