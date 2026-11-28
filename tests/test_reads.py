@@ -230,3 +230,43 @@ def test_rerun_changes_nothing_since_run_one(run: TestClient, clock) -> None:
     assert feed(run, changed_since="2026-12-12T10:00:00Z") == []
     # Any UTC offset is accepted: 11:00+02:00 is 09:00Z, before the change.
     assert len(feed(run, changed_since="2026-12-12T11:00:00+02:00")) == 2
+
+
+# Check 2: similar names, and event search
+
+
+def test_event_search_keeps_similar_names_apart(run: TestClient) -> None:
+    add_edition(run, "Wild Whale Festival", "2026", ["music"])
+    add_edition(run, "Hermanus Whale Festival", "2026", ["nature"])
+    assert run.post("/events/hermanus-whale-festival/editions", json={"label": "2027"}).is_success
+    add_edition(run, "FynArts", "2027", ["arts"])
+    del run.headers["Authorization"]  # Reads are open.
+
+    response = run.get("/events", params={"q": "WHALE"})
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": "hermanus-whale-festival",
+            "name": "Hermanus Whale Festival",
+            "description": None,
+            "tags": ["nature"],
+            "editions": [
+                {"id": "hermanus-whale-festival-2026", "label": "2026"},
+                {"id": "hermanus-whale-festival-2027", "label": "2027"},
+            ],
+        },
+        {
+            "id": "wild-whale-festival",
+            "name": "Wild Whale Festival",
+            "description": None,
+            "tags": ["music"],
+            "editions": [{"id": "wild-whale-festival-2026", "label": "2026"}],
+        },
+    ]
+    assert [e["id"] for e in run.get("/events").json()] == [
+        "fynarts",
+        "hermanus-whale-festival",
+        "wild-whale-festival",
+    ]
+    assert run.get("/events", params={"q": "nothing"}).json() == []
+    assert run.get("/editions").status_code == 200
