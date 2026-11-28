@@ -81,11 +81,11 @@ class RunClose(BaseModel):
 
 class RunOut(BaseModel):
     id: int = Field(description="Run id. Send it as `run_id` with every claim of this run.")
-    started_at: str
+    started_at: str = Field(description="When the run was opened (UTC).")
     finished_at: str | None = Field(description="Null until the run is closed.")
-    runbook_version: str
-    sources: list[str]
-    notes: str | None
+    runbook_version: str = Field(description="Runbook version the run follows.")
+    sources: list[str] = Field(description="Source ids the run reads.")
+    notes: str | None = Field(description="Free-text notes, or null.")
     new: int = Field(description="Claims this run posted that were new.")
     changed: int = Field(description="Claims this run posted that superseded an earlier one.")
     unchanged: int = Field(description="Claims this run posted that matched the current one.")
@@ -101,11 +101,11 @@ class EventIn(BaseModel):
 
 
 class EventOut(BaseModel):
-    id: str
-    name: str
-    description: str | None
-    tags: list[str]
-    created_at: str
+    id: str = Field(description="Event id. Create its editions under it.")
+    name: str = Field(description="Event name, without year.")
+    description: str | None = Field(description="One or two sentences, or null.")
+    tags: list[str] = Field(description="The event's tags.")
+    created_at: str = Field(description="When the event was created (UTC).")
 
 
 class EditionIn(BaseModel):
@@ -118,9 +118,9 @@ class EditionIn(BaseModel):
 
 class EditionOut(BaseModel):
     id: str = Field(description="Edition id. Send it as `edition_id` with claims.")
-    event_id: str
-    label: str
-    created_at: str
+    event_id: str = Field(description="The event this is an edition of.")
+    label: str = Field(description="Which occurrence, usually the year.")
+    created_at: str = Field(description="When the edition was created (UTC).")
 
 
 class ClaimIn(BaseModel):
@@ -181,7 +181,7 @@ class ClaimOut(BaseModel):
         "identical, only last-seen time and run updated."
     )
     claim_id: int = Field(description="The current claim's id.")
-    edition_id: str
+    edition_id: str = Field(description="The edition the claim is about.")
 
 
 class When(BaseModel):
