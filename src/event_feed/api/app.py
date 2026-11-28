@@ -238,6 +238,19 @@ class FeedItem(BaseModel):
     )
 
 
+class EditionRef(BaseModel):
+    id: str = Field(description="Edition id. Post claims about this occurrence to it.")
+    label: str = Field(description="Which occurrence, usually the year, or 'ongoing'.")
+
+
+class EventMatch(BaseModel):
+    id: str = Field(description="Event id. Create a new edition under it if none fits.")
+    name: str = Field(description="Event name, without year.")
+    description: str | None = Field(description="One or two sentences, or null.")
+    tags: list[str] = Field(description="The event's tags.")
+    editions: list[EditionRef] = Field(description="The event's editions, by label.")
+
+
 # Routes
 
 
@@ -390,6 +403,19 @@ def get_editions(
     """The feed: what is on in the window, one list, dated editions by first date, then
     dateless (announced) ones last."""
     return feed(from_, to, tags or (), changed_since)
+
+
+@app.get("/events")
+def search_events(
+    q: Annotated[
+        str, Query(description="Part of the event name, any case. Empty lists every event.")
+    ] = "",
+) -> list[EventMatch]:
+    """Find events by name before creating one. Similar names can be different events
+    (Wild Whale Festival is not the Hermanus Whale Festival): check the editions."""
+    with closing(db.connect()) as conn:
+        events = db.search_events(conn, q)
+    return [EventMatch(**e | {"tags": json.loads(e["tags"])}) for e in events]
 
 
 app.include_router(writes)

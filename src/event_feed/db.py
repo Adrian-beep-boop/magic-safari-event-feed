@@ -262,3 +262,24 @@ def list_editions(
 def current_claims(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Every current claim (superseded_at IS NULL)."""
     return [dict(row) for row in conn.execute("SELECT * FROM claim WHERE superseded_at IS NULL")]
+
+
+def search_events(conn: sqlite3.Connection, q: str = "") -> list[dict[str, Any]]:
+    """Events whose name contains `q`, ignoring case, by name.
+
+    Each has `editions`: [{id, label}] by label. O(events) scan; fine at this size.
+    """
+    events = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, name, description, tags FROM event"
+            " WHERE instr(lower(name), lower(?)) ORDER BY name, id",
+            (q,),
+        )
+    ]
+    for event in events:
+        rows = conn.execute(
+            "SELECT id, label FROM edition WHERE event_id = ? ORDER BY label", (event["id"],)
+        )
+        event["editions"] = [dict(row) for row in rows]
+    return events
