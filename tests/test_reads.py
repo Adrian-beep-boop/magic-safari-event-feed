@@ -3,8 +3,12 @@
 Fixtures are seeded through the write endpoints. The clock starts at NOW (2026-11-28).
 """
 
+from contextlib import closing
+
 import pytest
 from fastapi.testclient import TestClient
+
+from event_feed import db
 
 
 def add_edition(client: TestClient, event: str, label: str, tags: list[str] = ()) -> str:
@@ -41,6 +45,11 @@ def feed(client: TestClient, **params) -> list[dict]:
     response = client.get("/editions", params=params)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def claim_count() -> int:
+    with closing(db.connect()) as conn:
+        return conn.execute("SELECT count(*) FROM claim").fetchone()[0]
 
 
 def by_id(items: list[dict]) -> dict[str, dict]:
@@ -218,6 +227,7 @@ def test_rerun_changes_nothing_since_run_one(run: TestClient, clock) -> None:
     clock("2026-12-05T10:00:00Z")
     run_two = open_run(run)
     post_all(run_two)
+    assert claim_count() == 2
     counts = run.patch(f"/runs/{run_two}", json={}).json()
     assert (counts["new"], counts["changed"], counts["unchanged"]) == (0, 0, 2)
     assert feed(run, changed_since=run_one) == []

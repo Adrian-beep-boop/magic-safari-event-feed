@@ -401,7 +401,7 @@ def get_editions(
     ] = None,
 ) -> list[FeedItem]:
     """The feed: what is on in the window, one list, dated editions by first date, then
-    dateless (announced) ones last."""
+    editions without dates last."""
     return feed(from_, to, tags or (), changed_since)
 
 
