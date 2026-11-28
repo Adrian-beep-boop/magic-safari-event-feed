@@ -133,6 +133,14 @@ def test_check_10_dateless_cancellation_counts_as_dated():
     assert item["when"]["start"] is None
 
 
+def test_between_estimated_claims_dates_beat_no_dates():
+    seed = dateless(source="seed", estimated=1)
+    allevents = claim(source="allevents", start="2027-10-10", estimated=1)
+    item = derive([seed, allevents], date(2027, 10, 1), date(2027, 10, 31))
+    assert item["source"] == "allevents"
+    assert item["status"] == "estimated"
+
+
 def test_same_rank_latest_first_seen_wins():
     older = claim(source="quicket", start="2026-12-20", first_seen_at="2026-10-01T00:00:00Z")
     newer = claim(source="ticketbee", start="2026-12-21", first_seen_at="2026-11-01T00:00:00Z")
@@ -165,6 +173,26 @@ def test_ticket_link_falls_back_to_best_ranked_other_claim():
     item = derive([win, allevents, overstrand, quicket])
     assert item["source"] == "seed"
     assert item["ticket_url"] == "https://quicket.test/t"
+
+
+def test_ticket_fallback_same_rank_latest_last_seen_wins():
+    win = claim(source="seed", start="2026-12-20")
+    quicket = claim(
+        source="quicket",
+        start="2026-12-20",
+        ticket_url="https://quicket.test/t",
+        first_seen_at="2026-11-10T00:00:00Z",
+        last_seen_at="2026-11-10T00:00:00Z",
+    )
+    ticketbee = claim(
+        source="ticketbee",
+        start="2026-12-20",
+        ticket_url="https://ticketbee.test/t",
+        first_seen_at="2026-11-01T00:00:00Z",
+        last_seen_at="2026-11-25T00:00:00Z",
+    )
+    for claims in ([win, quicket, ticketbee], [win, ticketbee, quicket]):
+        assert derive(claims)["ticket_url"] == "https://ticketbee.test/t"
 
 
 def test_no_ticket_link_anywhere_is_none():

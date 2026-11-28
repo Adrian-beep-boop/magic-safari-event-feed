@@ -41,7 +41,11 @@ def derive_edition(
     if not ticket_url:
         with_tickets = [c for c in others if c["ticket_url"]]
         if with_tickets:
-            ticket_url = min(with_tickets, key=_rank_order)["ticket_url"]
+            best = min(
+                with_tickets,
+                key=lambda c: (SOURCE_RANKS[c["source"]], _desc(c["last_seen_at"])),
+            )
+            ticket_url = best["ticket_url"]
 
     return {
         "status": _status(win),
@@ -89,14 +93,15 @@ def sort_key(item: dict) -> tuple[bool, str]:
     return (first is None, first or "")
 
 
-def _rank_order(c: dict) -> tuple:
-    # Best source rank first; on a tie, the latest first_seen_at.
-    return (SOURCE_RANKS[c["source"]], _desc(c["first_seen_at"]))
-
-
 def _winning_order(c: dict) -> tuple:
     has_dates = c["precision"] != "none" or bool(c["cancelled"])
-    return (bool(c["estimated"]), not has_dates, *_rank_order(c))
+    # Non-estimated first, then dated, then best rank, then latest first_seen_at.
+    return (
+        bool(c["estimated"]),
+        not has_dates,
+        SOURCE_RANKS[c["source"]],
+        _desc(c["first_seen_at"]),
+    )
 
 
 def _desc(timestamp: str) -> tuple:
