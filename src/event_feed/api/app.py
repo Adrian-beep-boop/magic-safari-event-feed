@@ -10,10 +10,12 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
 
 from event_feed import db
+from event_feed.api import page
 from event_feed.derive import ORDINALS, SOURCE_RANKS, WEEKDAYS, derive_edition, sort_key
 
 
@@ -416,6 +418,17 @@ def search_events(
     with closing(db.connect()) as conn:
         events = db.search_events(conn, q)
     return [EventMatch(**e | {"tags": json.loads(e["tags"])}) for e in events]
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def planner(
+    from_: Annotated[str, Query(alias="from")] = "",
+    to: str = "",
+) -> str:
+    """The planner page: the feed as HTML, with filters."""
+    trip_from = date.fromisoformat(from_) if from_ else None
+    trip_to = date.fromisoformat(to) if to else None
+    return page.render(feed(trip_from, trip_to))
 
 
 app.include_router(writes)
