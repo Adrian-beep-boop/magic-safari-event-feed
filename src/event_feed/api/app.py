@@ -4,7 +4,7 @@ import re
 import secrets
 import unicodedata
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, closing
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
@@ -330,14 +330,24 @@ def post_claim(body: ClaimIn, response: Response) -> ClaimOut:
     return ClaimOut(result=result, claim_id=claim_id, edition_id=body.edition_id)
 
 
-def feed(from_: date | None = None, to: date | None = None) -> list[dict]:
+def feed(
+    from_: date | None = None,
+    to: date | None = None,
+    tags: Sequence[str] = (),
+    changed_since: datetime | None = None,
+) -> list[dict]:
     """The feed: every edition that overlaps the window, as derived, in feed order.
 
-    Today comes from `now()`. `GET /editions` and `GET /` both call this.
+    `tags` matches any. Today comes from `now()`. `GET /editions` and `GET /` both call this.
     """
     today = date.fromisoformat(now()[:10])
+    since = None
+    if changed_since:
+        if changed_since.tzinfo is None:
+            changed_since = changed_since.replace(tzinfo=UTC)
+        since = changed_since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     with closing(db.connect()) as conn:
-        editions = db.list_editions(conn)
+        editions = db.list_editions(conn, tags=tags, changed_since=since)
         claims = defaultdict(list)
         for claim in db.current_claims(conn):
             claims[claim["edition_id"]].append(claim)
@@ -365,10 +375,21 @@ def get_editions(
         Query(alias="from", description="First day of the trip. Default: today."),
     ] = None,
     to: Annotated[date | None, Query(description="Last day of the trip. Default: no end.")] = None,
+    tags: Annotated[
+        list[Tag] | None,
+        Query(description="Repeat to filter by tags: editions whose event has any of them."),
+    ] = None,
+    changed_since: Annotated[
+        datetime | None,
+        Query(
+            description="Only editions with a claim first seen after this time, e.g. your "
+            "last look or the start of the last run. ISO 8601; UTC if no offset."
+        ),
+    ] = None,
 ) -> list[FeedItem]:
     """The feed: what is on in the window, one list, dated editions by first date, then
     dateless (announced) ones last."""
-    return feed(from_, to)
+    return feed(from_, to, tags or (), changed_since)
 
 
 app.include_router(writes)

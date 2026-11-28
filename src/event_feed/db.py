@@ -234,13 +234,29 @@ def write_claim(
 # Reads for the feed and event search.
 
 
-def list_editions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Every edition with its event: id, label, event_id, event_name, event_tags (JSON)."""
-    rows = conn.execute(
+def list_editions(
+    conn: sqlite3.Connection, *, tags: Sequence[str] = (), changed_since: str | None = None
+) -> list[dict[str, Any]]:
+    """Editions with their event: id, label, event_id, event_name, event_tags (JSON).
+
+    `tags`: only editions whose event has any of them. `changed_since`: only editions
+    with a claim, superseded or not, first seen after this timestamp.
+    """
+    sql = (
         "SELECT ed.id, ed.label, ev.id AS event_id, ev.name AS event_name,"
-        " ev.tags AS event_tags FROM edition ed JOIN event ev ON ev.id = ed.event_id"
+        " ev.tags AS event_tags FROM edition ed JOIN event ev ON ev.id = ed.event_id WHERE 1"
     )
-    return [dict(row) for row in rows]
+    params: list[str] = []
+    if tags:
+        marks = ", ".join("?" * len(tags))
+        sql += f" AND EXISTS (SELECT 1 FROM json_each(ev.tags) WHERE value IN ({marks}))"
+        params += tags
+    if changed_since:
+        sql += (
+            " AND EXISTS (SELECT 1 FROM claim c WHERE c.edition_id = ed.id AND c.first_seen_at > ?)"
+        )
+        params.append(changed_since)
+    return [dict(row) for row in conn.execute(sql, params)]
 
 
 def current_claims(conn: sqlite3.Connection) -> list[dict[str, Any]]:
