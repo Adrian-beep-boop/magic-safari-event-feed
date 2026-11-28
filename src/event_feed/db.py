@@ -269,14 +269,9 @@ def search_events(conn: sqlite3.Connection, q: str = "") -> list[dict[str, Any]]
 
     Each has `editions`: [{id, label}] by label. O(events) scan; fine at this size.
     """
-    events = [
-        dict(row)
-        for row in conn.execute(
-            "SELECT id, name, description, tags FROM event"
-            " WHERE instr(lower(name), lower(?)) ORDER BY name, id",
-            (q,),
-        )
-    ]
+    # casefold in Python: SQLite's lower() only folds ASCII ("Fête").
+    rows = conn.execute("SELECT id, name, description, tags FROM event ORDER BY name, id")
+    events = [dict(row) for row in rows if q.casefold() in row["name"].casefold()]
     for event in events:
         rows = conn.execute(
             "SELECT id, label FROM edition WHERE event_id = ? ORDER BY label", (event["id"],)

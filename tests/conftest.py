@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from event_feed.api import app as app_module
 
 TOKEN = "test-token"
-NOW = "2026-11-28T10:00:00Z"
+NOW = "2026-11-28T10:00:00.000000Z"
 
 
 @pytest.fixture
