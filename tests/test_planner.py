@@ -84,3 +84,35 @@ def test_changed_since_takes_a_date(december: TestClient, clock) -> None:  # noq
     assert "Onrus Gallery Open Day" in html
     assert "Sonnet Nationals" not in html
     assert 'name="changed_since" value="2026-12-01"' in html
+
+
+def test_by_day_view_has_a_block_per_trip_day(december: TestClient) -> None:  # noqa: F811
+    e = add_edition(december, "Holiday Craft Market", "2026")
+    post_claim(december, e, "overstrand", start="2026-12-01", end="2026-12-31", precision="month")
+
+    html = page(december, **DEC_TRIP, view="day")
+
+    assert 'name="view" value="day" checked' in html
+    blocks = html.split('<section class="day')[1:]
+    assert len(blocks) == 1 + 9  # "Any day", then 20 to 28 Dec
+    assert "Any day" in blocks[0] and "Holiday Craft Market" in blocks[0]
+    sun_20, *_, sat_26, sun_27, mon_28 = blocks[1:]
+    assert "Sun</span>20 Dec" in sun_20 and "Hidden Gems Wine Festival" in sun_20
+    assert "Hermanus Country Market" in sat_26 and "Sonnet Nationals" in sat_26
+    assert "Sonnet Nationals</span> continues" in sun_27
+    assert "Wild Whale Festival" in mon_28
+
+
+def test_by_day_needs_both_trip_dates(december: TestClient) -> None:  # noqa: F811
+    html = page(december, **{"from": "2026-12-20"}, view="day")
+
+    assert "needs both trip dates" in html
+    assert '<ol class="list">' in html
+    assert '<section class="day' not in html
+
+
+def test_list_is_the_default_view(december: TestClient) -> None:  # noqa: F811
+    html = page(december, **DEC_TRIP)
+
+    assert 'name="view" value="list" checked' in html
+    assert '<section class="day' not in html
