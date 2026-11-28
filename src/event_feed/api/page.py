@@ -245,13 +245,13 @@ a:hover { text-decoration: underline; }
 header.site { border-bottom: 1px solid var(--color-border); padding: 18px 0; }
 .brand { font: 600 14px var(--sans); text-transform: uppercase; letter-spacing: 1px;
   color: var(--color-primary); }
-.intro { padding: 36px 0 28px; }
+.intro { padding-block: 36px 28px; }
 .intro p { color: var(--color-body-text); margin: 10px 0 0; max-width: 60ch; }
 .filters { background: var(--color-tinted-section); border-block: 1px solid var(--color-border);
   padding: 22px 0; }
 .filters form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
 .field label, .field legend { display: block; font: 600 14px var(--sans); margin-bottom: 6px; }
-.field input[type=date] { width: 100%; font: 400 16px var(--sans); padding: 9px 10px;
+.field input[type=date] { width: 100%; min-width: 0; font: 400 16px var(--sans); padding: 9px 10px;
   border: 1px solid var(--color-border); background: #fff; color: var(--color-text); }
 .tagset { border: 0; padding: 0; margin: 0; grid-column: 1 / -1; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -280,7 +280,7 @@ details.others summary { cursor: pointer; }
 details.others ul { margin: 6px 0 0; padding: 0 0 0 12px; list-style: none;
   border-left: 2px solid var(--color-divider-tint); }
 .list { list-style: none; margin: 0 0 80px; padding: 0; border-top: 1px solid var(--color-border); }
-.row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 220px; gap: 20px; padding: 20px 0;
+.row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 250px; gap: 20px; padding: 20px 0;
   border-bottom: 1px solid var(--color-border); }
 .row:hover { background: var(--color-hover-bg); }
 .date { font-family: "Crimson Text", Georgia, serif; line-height: 1; }
@@ -314,8 +314,8 @@ details.others ul { margin: 6px 0 0; padding: 0 0 0 12px; list-style: none;
 @media (max-width: 640px) {
   h1 { font-size: 30px; }
   .wrap { padding: 0 16px; }
-  .intro { padding: 24px 0 20px; }
-  .filters form { grid-template-columns: 1fr 1fr; }
+  .intro { padding-block: 24px 20px; }
+  .filters form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filters .since { grid-column: 1 / -1; }
   .row { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; }
   .date .d { font-size: 28px; }
