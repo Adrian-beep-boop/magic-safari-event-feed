@@ -28,6 +28,23 @@ Two modules and the app. Add a file only when one of these gets hard to read.
 
 No classes or repository layer unless a step needs them. `derive.py` is tested with in-memory claims; everything else is tested through HTTP against a temporary database file.
 
+### Contracts between the modules
+
+- **A claim** passed between `db.py` and `derive.py` is a plain `dict` keyed by the `claim` table's column names, values as stored: ISO date strings, `0`/`1` flags, `None`. `dict(sqlite3.Row)` gives exactly this.
+- **`derive.py`'s public function** takes an edition's current claims, `from`, `to` (either may be `None`) and `today`, and returns what the planner sees, or `None` if the edition is outside the window. `today` is always passed in, never read from the clock.
+- **Source ranks** are a constant in `derive.py`. The schema's `CHECK (source IN …)` list must match it.
+- **`content_hash`** is computed by the server in `db.py`, from every field the source states (`source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision`, `repeat`, `when_text`, `estimated`, `cancelled`). Clients never send it.
+- **Timestamps** (`first_seen_at`, `last_seen_at`, `superseded_at`, run times) are set by the server. `db.py` functions that stamp them take `now` as a parameter so tests can control time.
+
+### Decisions on points the spec left open
+
+- **A null `end`** on a claim without a repeat means a single day: the event is on `start` only. A null `end` means open-ended only on a repeat.
+- **Ids** are derived by the server: an event's id is its slugified name, an edition's id is `{event_id}-{slugified label}`. Creating one that exists returns 409 naming the existing id.
+- **Repeats** are `weekly:{MON..SUN}` or `monthly:{1st|2nd|3rd|4th}-{MON..SUN}`. Anything else is rejected with 422.
+- **Writes without a configured `EVENT_FEED_TOKEN`** are refused (401). The service fails closed.
+- **A 409 on `POST /claims`** changes no run counts.
+- **Sort order** of the feed: by the first shown date (the first occurrence for a repeat), then name; dateless editions last.
+
 ## Data model
 
 SQLite through the stdlib `sqlite3` module, raw SQL, no ORM. Ids are readable slugs (`fynarts`, `fynarts-2027`), not UUIDs.

@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS claim (
     venue         TEXT,
     town          TEXT,
     start         TEXT,                         -- 'YYYY-MM-DD'; null when precision = 'none'
-    "end"         TEXT,                         -- 'YYYY-MM-DD'; null = open-ended
+    "end"         TEXT,                         -- 'YYYY-MM-DD'; null = start day only, or open-ended on a repeat
     precision     TEXT NOT NULL CHECK (precision IN ('day', 'month', 'none')),
     repeat        TEXT CHECK (repeat GLOB 'weekly:*' OR repeat GLOB 'monthly:*'),
     when_text     TEXT,                         -- the source's own wording
