@@ -17,6 +17,7 @@ This is an event feed for the Overstrand (Hermanus), South Africa. Travel planne
 - **Tracer check** every claim about an external source against the real source before code depends on it. Record the result in `docs/research/tracer-checks.md`.
 - **Claims are append-only.** Status, shown dates and "changed since" are derived at read time.
 - **Agents work through the API only.** The service makes no outbound requests.
+- Simple beats complicated, less code is a good thing here
 
 ## Commands
 
