@@ -217,7 +217,7 @@ The extractors also now copy title, venue and town exactly as printed.
 - **Run 3's 6 changes** are real, one-time venue changes from the stricter copying rule, each confirmed on the page.
 - **Check 4 holds in run 4:** nothing new, nothing changed, nothing missing, and `changed_since` set to run 4's start returns no editions.
 - **It holds because of the review step.** Without it, run 4 would have had 4 false changes and 10 missing PDF claims.
-- **The PDF extractor is the weak point.** It dropped the same 10 single-day rows in run 2, run 4 and run 4's re-dispatch. A follow-up is to have it extract text with `pdftotext -layout` before reading.
+- **The PDF extractor was the weak point.** It dropped the same 10 single-day rows in run 2, run 4 and run 4's re-dispatch. It now converts the PDF with `pdftotext -layout` before reading, and in three test runs it returned all 14 rows, identical each time. The review step stays as a backstop.
 - **Quicket, TicketBee and the seed** were identical across all four runs.
 
 **Wrong or doubtful listings after run 1:**
