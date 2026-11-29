@@ -24,36 +24,47 @@ def _link(url: str | None, text: str = "") -> str:
     return f'<a href="{escape(url)}" target="_blank" rel="noopener">{escape(text)}</a>'
 
 
+def _dates(when: dict, estimated: bool) -> str:
+    """The shown dates of a derived `when`, or of another claim."""
+    start, end = when["start"], when["end"] or when["start"]
+    if when["precision"] == "none":
+        return "Dates not announced yet"
+    if when["repeat"]:
+        return when["when_text"] or when["repeat"]
+    if when["precision"] == "month":
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        if (first.year, first.month) == (last.year, last.month):
+            return f"{last:%b %Y}"
+        if first.year == last.year:
+            return f"{first:%b} – {last:%b %Y}"
+        return f"{first:%b %Y} – {last:%b %Y}"
+    shown = _day(start) + (f" – {_day(end)}" if end != start else "") + f" {end[:4]}"
+    return f"Around {shown} (based on last year)" if estimated else shown
+
+
 def _entry(item: dict) -> str:
     """Title, badge, shown dates and other sources, then a side column of links."""
     when, status = item["when"], item["status"]
-    start, end = when["start"], when["end"] or when["start"]
-    if when["precision"] == "none":
-        shown = "Dates not announced yet"
-    elif when["repeat"]:
-        shown = when["when_text"] or when["repeat"]
-    elif when["precision"] == "month":
-        first, last = date.fromisoformat(start), date.fromisoformat(end)
-        if (first.year, first.month) == (last.year, last.month):
-            shown = f"{last:%b %Y}"
-        elif first.year == last.year:
-            shown = f"{first:%b} – {last:%b %Y}"
-        else:
-            shown = f"{first:%b %Y} – {last:%b %Y}"
-    else:
-        shown = _day(start) + (f" – {_day(end)}" if end != start else "") + f" {end[:4]}"
-        if status == "estimated":
-            shown = f"Around {shown} (based on last year)"
+    shown = _dates(when, status == "estimated")
+    # Another claim is listed only if its source or its dates differ from the winner's.
+    others = [
+        (c, dates)
+        for c in item["other_claims"]
+        if (c["source"], dates := _dates(c, c["estimated"])) != (item["source"], shown)
+    ]
     if when["occurrences"]:
         shown += f" · On {', '.join(map(_day, when['occurrences']))}"
-    others = "".join(
-        f"<li>{_link(c['source_url']) or escape(c['source'])} says "
-        f"{escape(c['when_text'] or c['start'] or 'no dates')}</li>"
-        for c in item["other_claims"]
-    )
     if others:
-        n = len(item["other_claims"])
-        others = f"<details><summary>{n} other source{'s' * (n > 1)}</summary><ul>{others}</ul></details>"
+        n = len(others)
+        rows = "".join(
+            f"<li>{_link(c['source_url']) or escape(c['source'])} says {escape(dates)}</li>"
+            for c, dates in others
+        )
+        more = (
+            f"<details><summary>{n} other source{'s' * (n > 1)}</summary><ul>{rows}</ul></details>"
+        )
+    else:
+        more = ""
     tickets = (
         ""
         if status == "cancelled"
@@ -62,7 +73,7 @@ def _entry(item: dict) -> str:
     source = _link(item["source_url"]) or escape(item["source"])
     checked = item["last_checked"][:16].replace("T", " ")
     return f"""<div><h3>{escape(item["event_name"])}</h3> <span class="badge {status}">{status}</span>
-  <div class="muted">{escape(shown)}</div>{others}</div>
+  <div class="muted">{escape(shown)}</div>{more}</div>
 <div class="side"><span>{tickets}</span><span>Source: {source}</span><span>Checked {checked} UTC</span></div>"""
 
 
