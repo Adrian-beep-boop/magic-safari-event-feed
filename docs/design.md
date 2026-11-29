@@ -34,7 +34,7 @@ No classes or repository layer unless a step needs them. `derive.py` is tested w
 - **`derive.py`'s public function** takes an edition's current claims, `from`, `to` (either may be `None`) and `today`, and returns what the planner sees, or `None` if the edition is outside the window. `today` is always passed in, never read from the clock.
 - **Source ranks** are a constant in `derive.py`. The schema's `CHECK (source IN …)` list must match it.
 - **`content_hash`** is computed by the server in `db.py`, from every field the source states (`source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision`, `repeat`, `when_text`, `estimated`, `cancelled`). Clients never send it.
-- **Timestamps** (`first_seen_at`, `last_seen_at`, `superseded_at`, run times) are set by the server. `db.py` functions that stamp them take `now` as a parameter so tests can control time.
+- **Timestamps** (`first_seen_at`, `last_seen_at`, `superseded_at`, run times) are set by the server, to the microsecond. `db.py` functions that stamp them take `now` as a parameter so tests can control time.
 
 ### Decisions on points the spec left open
 
@@ -54,7 +54,7 @@ SQLite through the stdlib `sqlite3` module, raw SQL, no ORM. Ids are readable sl
 |---|---|---|
 | `event` | `id`, `name`, `description`, `tags` (JSON list), `created_at` | Tags from the fixed set: family, food & wine, arts, sport, nature, music. |
 | `edition` | `id`, `event_id`, `label` (e.g. "2027"), `created_at` | Holds no dates. Its dates come from its claims. |
-| `claim` | `id`, `edition_id`, `source`, `source_key`, `source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision` (`day`/`month`/`none`), `repeat`, `when_text`, `estimated`, `cancelled`, `content_hash`, `first_seen_at`, `last_seen_at`, `superseded_at`, `first_run_id`, `last_run_id` | `content_hash` covers every field a source states. `source_key` identifies the listing within its source: the URL for one-page-per-event sources (Quicket, TicketBee, AllEvents event links), URL + normalised title for list pages (Overstrand diary/PDF, seed). |
+| `claim` | `id`, `edition_id`, `source`, `source_key`, `source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision` (`day`/`month`/`none`), `repeat`, `when_text`, `estimated`, `cancelled`, `content_hash`, `first_seen_at`, `last_seen_at`, `superseded_at`, `first_run_id`, `last_run_id` | `content_hash` covers every field a source states. `source_key` identifies the listing within its source: the URL for one-page-per-event sources (Quicket, TicketBee, AllEvents event links), URL + normalised title for list pages (Overstrand PDF, seed). The Overstrand weekly diary keeps one URL across weeks and years, so its key also carries the start year: `{url}#{normalised-title}-{YYYY}`. |
 | `run` | `id`, `started_at`, `finished_at`, `runbook_version`, `sources` (JSON list), `notes`, `new`, `changed`, `unchanged` | Counts are kept up to date by `POST /claims`. |
 
 **Sources** are a constant in code, not a table. Highest rank first:
@@ -65,7 +65,7 @@ SQLite through the stdlib `sqlite3` module, raw SQL, no ORM. Ids are readable sl
 | 2 | `quicket` | Official (ticketing) | JSON-LD from `quicket.co.za/events/south-africa?search=%20hermanus` and `&page=2` |
 | 2 | `ticketbee` | Official (ticketing) | `ticketbee.co.za/sitemap.xml`, then `/events/{id}`, which carry JSON-LD |
 | 3 | `overstrand` | Municipality | Model extraction from the weekly diary page and the monthly PDF, fetched with the agent's web tool (curl fails) |
-| 4 | `allevents` | Aggregator | Model extraction from `allevents.in/hermanus/all` |
+| 4 | `allevents` | Aggregator | Model extraction from `allevents.in/hermanus/all`. The agent's web fetch shows only the first 25 of about 45 events; the rest are accepted as missed |
 
 **Month precision** stores `start` as the first day of the first month and `end` as the last day of the last month (whale season 2027: 2027-06-01 to 2027-11-30). **None precision** leaves both null.
 
@@ -139,7 +139,7 @@ These cases are worked by hand. They become tests against the API, plus a check 
 
 1. **Dec trip.** `GET /editions?from=2026-12-20&to=2026-12-28` returns at least:
    - Hidden Gems Wine Festival, 20 Dec (Quicket)
-   - Sonnet Nationals, 26–29 Dec (Quicket)
+   - Sonnet Nationals, 27–30 Dec (Quicket)
    - Wild Whale Festival, 28 Dec–1 Jan (TicketBee)
    - the Country Market, with occurrences 26 Dec, plus any other Saturday in the window (seed)
 
@@ -169,6 +169,107 @@ These cases are worked by hand. They become tests against the API, plus a check 
 The build and first runs used the Claude subscription, so the marginal cost was $0.
 
 A weekly production run on the API would cost about $1–2, nearly all of it the orchestrator. Haiku 5.5 is priced at $0.10 / $0.50 per MTok; prompts over 100k tokens cost 5×, so we send one page per call. Haiku extraction and classification together come to about 1–2¢. JSON-LD sources need no extraction at all. Jev (TypeSafe's classifier) was considered and rejected: it only labels, and the hard part is extraction.
+
+## What we learned building it
+
+The build ran in three PRs: the core API (PR 1), the planner page and Railway deploy (PR 2), and the agents (PR 3). From step 3 on, each code step was written test-first, a failing test committed before the code; steps 1 and 2 predate that rule. Details are in [tracer checks](research/tracer-checks.md) and the git history.
+
+### The runs
+
+Both runs went against the live API on Railway, with the orchestrator in the session model and the extractors on Haiku.
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| `new` / `changed` / `unchanged` | 81 / 0 / 0 | 0 / 3 / 67 |
+| Claims per source (seed, quicket, ticketbee, overstrand, allevents) | 5, 23, 1, 29, 23 | 5, 23, 1, 18, 23 |
+| Events and editions created | 61 / 61 | 0 / 0 |
+| Wall clock | about 6 min | about 3 min |
+| Haiku tokens (extractors and classify) | about 151k | about 115k |
+| Measured cost | about 2–3¢ of Haiku, plus the orchestrator's session-model tokens, which dominate and weren't metered | same |
+
+Run 2 started about 16 minutes after run 1's fetches, so every page was read fresh, not from the WebFetch cache.
+
+**Checks on real data.** Checks 1, 2 and 5 pass. Check 1's December window returns 15 editions, including Hidden Gems (20 Dec), Sonnet Nationals (27–30 Dec), the Wild Whale Festival (28 Dec–1 Jan) and the Country Market (26 Dec), and leaves out whale season. **Check 4 fails.**
+- **Seed, Quicket and TicketBee were identical across both runs** (29 of 29 unchanged).
+- **3 claims came back `changed` without any change at the source:**
+  - one PDF venue ("Various Venues accross" became "… accross Kleinmond"), the venue drift the user chose to accept;
+  - one AllEvents `town` (null, then "Stanford");
+  - one AllEvents title that lost a trailing full stop.
+- **11 claims were not extracted at all.** The PDF returned 4 rows instead of 14 (it kept only the multi-day rows), and the diary dropped one row. Missing claims add no rows. They stay current with an old `last_seen_at`, so a planner can't tell a listing that left the page from one the extractor missed.
+
+So the deterministic sources are stable, and the WebFetch + Haiku sources are not: their fields drift and rows go missing.
+
+**The fix: the orchestrator checks Haiku (`orchestrator-v3`).** Before posting, a review step compares each WebFetch source's output with `GET /claims?source=` and the page itself:
+- **A field differs:** if the page still shows the old value, post the current claim, and it stays unchanged. Only a value the page now shows becomes a `changed` claim.
+- **A current claim is missing:** if the listing is still on the page, re-dispatch the extractor once; if it is still missing, write the claim from the page.
+- **An output under half the expected size** counts as a failed call.
+
+The extractors also now copy title, venue and town exactly as printed.
+
+| | Run 3 (v3) | Run 4 (v3, no changes) |
+|---|---|---|
+| `new` / `changed` / `unchanged` | 0 / 6 / 75 | **0 / 0 / 81** |
+| Review corrections | 4 | 14 (10 missing PDF rows, 3 diary venues, 1 title) |
+| Re-dispatches | 0 | 1 (PDF) |
+| Wall clock | about 4 min | about 4 min |
+| Haiku tokens (extractors + page checks) | about 190k | about 200k |
+
+- **Run 3's 6 changes** are real, one-time venue changes from the stricter copying rule, each confirmed on the page.
+- **Check 4 holds in run 4:** nothing new, nothing changed, nothing missing, and `changed_since` set to run 4's start returns no editions.
+- **It holds because of the review step.** Without it, run 4 would have had 4 false changes and 10 missing PDF claims.
+- **The PDF extractor was the weak point.** It dropped the same 10 single-day rows in run 2, run 4 and run 4's re-dispatch. It now converts the PDF with `pdftotext -layout` before reading, and in three test runs it returned all 14 rows, identical each time. The review step stays as a backstop.
+- **Quicket, TicketBee and the seed** were identical across all four runs.
+
+**Wrong or doubtful listings after run 1:**
+- *Not traveller events, but posted:* first-aid training, a rugby TV screening, a mall late night, a business conference. No runbook rule filters them.
+- *Spans that are probably sessions:* Sip & Solve shows as one 19–30 Dec event, and The Gift Market as 11 Dec–3 Jan.
+- *Possible duplicate:* Hermanus Solstice "Secret Sunset" (Quicket) and "Secret Sunrise" (AllEvents), both on 21 Dec at Grotto Beach. Kept apart under "when in doubt, create".
+- *Truncated PDF venues* ("Various Venues accross"), and *AllEvents `town` left null* where the place is plain.
+- *Tags:* 16 of 61 events got no tag, and Grip Gymnastics and Dance Concert got only `music`.
+
+### Spec decisions made during the build
+
+The spec left these open. Each is now a rule, recorded above where it applies.
+
+- A null `end` means a single day. It means open-ended only on a repeat.
+- The server derives ids as slugs from the name and label. Clients never choose them.
+- Dated beats dateless between estimated claims too, not only between non-estimated ones.
+- When the ticket link falls back to another claim and two sources tie on rank, the one with the latest `last_seen_at` wins.
+- `tags` matches an edition if its event has any of them. No `tags` means no filter.
+- Timestamps keep microseconds (a Greptile finding, below).
+- The feed loads every current claim and derives in Python. That is fine at this size (see Scale).
+
+### Source facts found in tracer checks
+
+Each was checked against the live source before code relied on it.
+
+- **Quicket's JSON-LD times are UTC; its pages show South African time.** An event at 00:00 SAST appears in Quicket's JSON-LD as 22:00Z the day before. The rule: convert to Africa/Johannesburg, and treat 00:00 local as a date-only entry. That is why Sonnet Nationals is 27–30 Dec, not 26–29.
+- **The Overstrand weekly diary never changes its URL.** A key of URL + title would link next year's event to this year's edition. So its `source_key` also carries the start year.
+- **AllEvents shows only 25 of about 45 events** through the agent's web fetch. The month pages reach the rest but drop end dates. The user accepted the gap.
+- **The agent's web fetch caches each URL for 15 minutes.** A rerun inside 15 minutes reads the same copy of each page. It still tests extraction and the idempotent write, but it cannot see updates at the source.
+
+### What Haiku got wrong, and how the runbooks handle it
+
+- **It summarised instead of listing every row.** One diary fetch returned 14 rows and renamed an event. The runbook now asks the web fetch for the page verbatim, every row.
+- **It mistyped URLs inside keys** (`top-training-…` for the diary). The runbook says to copy `source_url` exactly into the key and check the keys.
+- **It dropped or kept the wrong events.** It once kept Parkrun and a generic "Markets" line, and dropped a real event (Ertjiesvlei Plaaskuier) in 2 of 6 AllEvents runs. The runbooks now name what to drop. The dropped event was kept in both final runs, though no rule targets it.
+- **`when_text` drifted between runs.** It was reworded every time, so every claim would look `changed`. It is now null for the page sources, and quotes, dashes and towns follow fixed rules. Diary and AllEvents output now repeats exactly.
+- **PDF venues still drift** on a few claims ("Wimpy" vs "Wimpy Gansbaai"). The user chose to keep the venue rather than drop it. Run 2 measures what that costs in false changes.
+
+### Greptile findings and fixes
+
+PR 1, core API (5):
+- `changed_since` could miss a write in the same second as the cursor. Timestamps now keep microseconds.
+- Two agents creating the same event or edition at once got a 500. It is now a 409.
+- An edition id already used by another event's edition pointed at that edition. It is now refused, asking for a different label.
+- Event search missed accented names, because SQLite folds case for ASCII only. It now folds case in Python.
+- Repeat expansion crashed on far-future windows. It now stops at the last valid date.
+
+PR 2, planner page (4):
+- A malformed or host-less scraped URL crashed the page. It now shows as plain text.
+- A very long window made a huge day view. The day view is capped at 92 days; longer windows show the list.
+- A month range across a year showed one year. It now shows both.
+- The day loop could step past 9999-12-31. It now stops there.
 
 ## Open decisions
 
