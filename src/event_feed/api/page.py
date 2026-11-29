@@ -46,11 +46,13 @@ def _entry(item: dict) -> str:
     """Title, badge, shown dates and other sources, then a side column of links."""
     when, status = item["when"], item["status"]
     shown = _dates(when, status == "estimated")
-    # Another claim is listed only if its source or its dates differ from the winner's.
+    # Another claim is listed only if its source or its date fields differ from the winner's.
+    fields = ("start", "end", "precision", "repeat")
+    key = (item["source"], *(when[f] for f in fields))
     others = [
-        (c, dates)
+        (c, _dates(c, c["estimated"]))
         for c in item["other_claims"]
-        if (c["source"], dates := _dates(c, c["estimated"])) != (item["source"], shown)
+        if (c["source"], *(c[f] for f in fields)) != key
     ]
     if when["occurrences"]:
         shown += f" · On {', '.join(map(_day, when['occurrences']))}"
