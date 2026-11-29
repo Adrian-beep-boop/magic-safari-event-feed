@@ -57,6 +57,7 @@ Only the JSON list. Each item has exactly these fields:
 
 Every field must come out the same on every run, or the API records a false change:
 - `title`, `venue`: exactly as printed. No trimming, expanding or fixing, no towns added, no punctuation dropped. Only three changes: straight quotes (`'`), `-` for any dash, and no trailing full stop on a title.
+- Diary rows read title, time, venue, town. `venue` is the text between the time and the final town (or "Overstrand"), e.g. "Wimpy Gansbaai" → venue "Wimpy", town "Gansbaai". The PDF has its own Venue column; copy it whole.
 - `town`: the PDF's Town column, or the town at the end of the diary row. Otherwise an Overstrand town named in the venue or address. None → null.
 - `when_text`: null. The dates carry it.
 - `end`: null for one day. `precision`: `day`. `repeat`: null.
