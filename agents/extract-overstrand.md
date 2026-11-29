@@ -12,7 +12,7 @@ Read one Overstrand page; return proposed claims as a JSON list. No tags, no mat
 For the diary, give WebFetch this prompt: "Return every event row on this page verbatim, under its day heading, with no summarising or omissions." If what comes back is a summary, fetch again.
 
 - `diary`: `https://www.overstrand.gov.za/top-things-to-do-this-weekend/`.
-- `pdf`: on the diary page, find the link "Tourism <Month> <Year> Events" (drop any `auth_player` parameter) and WebFetch it. The returned text is unreadable; Read the saved `.pdf` named in the harness note instead. Ignore the "Annual Events Calendar".
+- `pdf`: on the diary page, find the link "Tourism <Month> <Year> Events" (drop any `auth_player` parameter) and WebFetch it. The returned text is unreadable, and Reading the PDF drops rows. Run `pdftotext -layout '<saved .pdf named in the harness note>' -` and extract from that output, one event per line (the title line comes out garbled; its year is still good). Ignore the "Annual Events Calendar".
 
 `source_url` is the diary URL or that PDF URL.
 
