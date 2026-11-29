@@ -45,8 +45,8 @@ Only the JSON list. Each item has exactly these fields:
 
 Every field must come out the same on every run, or the API records a false change:
 - `source_key` = `source_url` = the entry's full event link, never just the numeric id.
-- `title`, `venue`: as printed, except straight quotes (`'`), `-` for any dash, no trailing full stop.
-- `town`: an Overstrand town named in the venue or address, else null.
+- `title`, `venue`: exactly as printed. No trimming, expanding or fixing, no towns added, no punctuation dropped. Only three changes: straight quotes (`'`), `-` for any dash, and no trailing full stop on a title.
+- `town`: whenever the venue or address names an Overstrand town, that town (e.g. "Stanford Hills Estate" → Stanford). Else null.
 - `when_text`: null. The dates carry it.
 - `end`: null for one day, including events that run past midnight.
 - `precision`: `day`. `repeat`: `weekly:SAT` / `monthly:1st-FRI` style only if stated, else null.

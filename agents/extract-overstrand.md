@@ -20,7 +20,7 @@ For the diary, give WebFetch this prompt: "Return every event row on this page v
 
 - Dates: the diary has day headings with the year. The PDF gives days only; month from the "<Month> Dates" header, year from the title. `27 - 29` and `28 & 29` are ranges; `27 Nov - 1 Dec` crosses months. No year → drop.
 - Collapse: rows with the same normalised title are one claim, earliest `start` to latest `end`. Venues differ → `venue: null`.
-- Then drop past: `end` (or `start`) before `today`.
+- Then drop past: `end` (or `start`) before `today`. Keep every other row, one-day rows included: a row on `today` is not past. Count the page's rows on or after `today` and check your list against that count before returning.
 - Keep only Overstrand towns (Hermanus, Onrus, Sandbaai, Vermont, Stanford, Gansbaai, Kleinmond, Betty's Bay, Pringle Bay, Rooi-Els, Hawston, Fisherhaven, Bot River and their villages). "Overstrand" / "Various venues" → `town: null`.
 - Drop footers, contact lines, and any row starting "Parkrun" or "Markets" (weekly fixtures; the seed list covers them).
 
@@ -56,8 +56,8 @@ Only the JSON list. Each item has exactly these fields:
 ```
 
 Every field must come out the same on every run, or the API records a false change:
-- `title`, `venue`: as printed, except straight quotes (`'`), `-` for any dash, no trailing full stop. `venue` without the town.
-- `town`: the PDF's Town column, or the town at the end of the diary row. None given → null.
+- `title`, `venue`: exactly as printed. No trimming, expanding or fixing, no towns added, no punctuation dropped. Only three changes: straight quotes (`'`), `-` for any dash, and no trailing full stop on a title.
+- `town`: the PDF's Town column, or the town at the end of the diary row. Otherwise an Overstrand town named in the venue or address. None → null.
 - `when_text`: null. The dates carry it.
 - `end`: null for one day. `precision`: `day`. `repeat`: null.
 - `cancelled`: true only if the page says so.
