@@ -46,13 +46,15 @@ def _entry(item: dict) -> str:
     """Title, badge, shown dates and other sources, then a side column of links."""
     when, status = item["when"], item["status"]
     shown = _dates(when, status == "estimated")
-    # Another claim is listed once per source and dates, and not if it repeats the winner's.
+    # Another claim is listed only if its dates disagree with the winner's, once per source and dates.
     fields = ("start", "end", "precision", "repeat")
-    seen = {(item["source"], *(when[f] for f in fields))}
+    winner = tuple(when[f] for f in fields)
+    seen = set()
     others = []
     for c in item["other_claims"]:
-        key = (c["source"], *(c[f] for f in fields))
-        if key not in seen:
+        dates = tuple(c[f] for f in fields)
+        key = (c["source"], *dates)
+        if dates != winner and key not in seen:
             seen.add(key)
             others.append((c, _dates(c, c["estimated"])))
     if when["occurrences"]:
