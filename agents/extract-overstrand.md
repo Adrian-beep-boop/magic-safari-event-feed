@@ -19,7 +19,7 @@ For the diary, give WebFetch this prompt: "Return every event row on this page v
 ## Rules
 
 - Dates: the diary has day headings with the year. The PDF gives days only; month from the "<Month> Dates" header, year from the title. `27 - 29` and `28 & 29` are ranges; `27 Nov - 1 Dec` crosses months. No year → drop.
-- Collapse: rows with the same normalised title are one claim, earliest `start` to latest `end`. Venues differ → `venue: null`.
+- Collapse: rows with the same normalised title are one claim, earliest `start` to latest `end`, with the first row's title. Venues differ → `venue: null`.
 - Then drop past: `end` (or `start`) before `today`. Keep every other row, one-day rows included: a row on `today` is not past. Count the page's rows on or after `today` and check your list against that count before returning.
 - Keep only Overstrand towns (Hermanus, Onrus, Sandbaai, Vermont, Stanford, Gansbaai, Kleinmond, Betty's Bay, Pringle Bay, Rooi-Els, Hawston, Fisherhaven, Bot River and their villages). "Overstrand" / "Various venues" → `town: null`.
 - Drop footers, contact lines, and any row starting "Parkrun" or "Markets" (weekly fixtures; the seed list covers them).

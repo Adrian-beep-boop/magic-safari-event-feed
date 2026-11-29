@@ -27,11 +27,11 @@ curl -sSf "$EVENT_FEED_URL/health"
 
 2a. **Review the WebFetch sources** (`overstrand`, `allevents`). Haiku drifts on these: it rewords fields and drops rows. Call `GET /claims?source=<id>` for each and keep only the claims whose `end` (or `start`) is on or after today. A "page" is one `source_url` for Overstrand (diary or PDF); for AllEvents it is the whole source. To look at a page yourself, WebFetch it, and for the PDF Read the saved `.pdf`, as the extractor does. An AllEvents listing that isn't on `/all` (it shows only 25 entries) is checked on its own `source_key` URL.
    - **Output much smaller than the page's current claims** (under half): treat the call as failed. Re-dispatch it once, then review.
-   - **A field differs from the current claim with the same `source_key`:** check that field on the page. If the page still says what the current claim says, post the whole current claim (its `edition_id` too) instead. Only a value the page now shows becomes a `changed` claim. Punctuation, a town filled where it was null, a longer or shorter venue: all Haiku noise unless the page shows it.
+   - **A field differs from the current claim with the same `source_key`:** check that field on the page. If the page still says what the current claim says, post the current claim instead: add `source` and `run_id`, drop `last_seen_at`. Only a value the page now shows becomes a `changed` claim. Punctuation, a town filled where it was null, a longer or shorter venue: all Haiku noise unless the page shows it.
    - **A current claim is missing from the output:** check the page. Listing gone → leave it. Listing still there → re-dispatch that page once; if it is still missing, write the claim yourself from the page, starting from the current claim. If the PDF link has moved to a new month, check the old PDF yourself.
    - **A new listing:** check it against the page, then go on as usual.
 
-   Record every correction for the run notes: the key, the field and the reason.
+   Record every correction for the run notes: the key, the field and the reason. Claims built from a current claim keep its `edition_id`: skip steps 3 to 6 for them and post them in step 7.
 
 3. **Name each claim's event and edition.** Work this out for every extracted claim:
    - The event name is the title without year, edition number or ticket wording ("Hermanus Whale Festival 2026 – Family Walk" is a session of the Hermanus Whale Festival).
