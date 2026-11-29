@@ -171,7 +171,7 @@ A weekly production run on the API would cost about $1–2, nearly all of it the
 
 ## What we learned building it
 
-The build ran in three PRs: the core API (PR 1), the planner page and Railway deploy (PR 2), and the agents (PR 3). Each code step was written test-first, a failing test before the fix. Details are in [tracer checks](research/tracer-checks.md) and the git history.
+The build ran in three PRs: the core API (PR 1), the planner page and Railway deploy (PR 2), and the agents (PR 3). From step 3 on, each code step was written test-first, a failing test committed before the code; steps 1 and 2 predate that rule. Details are in [tracer checks](research/tracer-checks.md) and the git history.
 
 ### The runs
 
