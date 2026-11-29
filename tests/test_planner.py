@@ -146,3 +146,15 @@ def test_list_is_the_default_view(december: TestClient) -> None:  # noqa: F811
 
     assert 'name="view" value="list" checked' in html
     assert '<section class="day' not in html
+
+
+def test_each_event_shows_its_tags(run: TestClient) -> None:  # noqa: F811
+    tagged = add_edition(run, "Hermanus Wine and Food Fair", "2026", ["food & wine", "music"])
+    post_claim(run, tagged, "quicket", start="2026-12-21")
+    untagged = add_edition(run, "Onrus Gallery Open Day", "2026")
+    post_claim(run, untagged, "overstrand", start="2026-12-22")
+
+    html = page(run, **DEC_TRIP)
+
+    assert '<span class="tag">food &amp; wine</span><span class="tag">music</span>' in html
+    assert html.count('class="tag"') == 2
