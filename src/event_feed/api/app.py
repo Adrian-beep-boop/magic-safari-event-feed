@@ -7,9 +7,8 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, closing
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, Self, get_args
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import HTMLResponse
@@ -379,7 +378,9 @@ def feed(
 
     `tags` matches any. Today comes from `now()`. `GET /editions` and `GET /` both call this.
     """
-    today = datetime.fromisoformat(now()).astimezone(ZoneInfo("Africa/Johannesburg")).date()
+    # South Africa has been UTC+2 with no DST since 1944, so no tzdata is needed.
+    sast = timezone(timedelta(hours=2), "SAST")
+    today = datetime.fromisoformat(now()).astimezone(sast).date()
     since = None
     if changed_since:
         if changed_since.tzinfo is None:
