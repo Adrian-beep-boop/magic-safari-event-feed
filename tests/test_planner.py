@@ -71,6 +71,19 @@ def test_other_sources_show_only_what_differs_from_the_winner(run: TestClient) -
     assert "says Tue 22 Dec – Thu 24 Dec 2026</li>" in html
 
 
+def test_other_sources_that_say_the_same_thing_show_once(run: TestClient) -> None:  # noqa: F811
+    e = add_edition(run, "Grip Gymnastics and Dance Concert", "2026")
+    dates = {"start": "2026-12-21", "end": "2026-12-22"}
+    post_claim(run, e, "quicket", **dates)
+    for key in ("diary", "pdf"):
+        post_claim(run, e, "overstrand", source_key=key, **dates)
+
+    html = page(run, **DEC_TRIP)
+
+    assert "<summary>1 other source</summary>" in html
+    assert html.count("says Mon 21 Dec – Tue 22 Dec 2026</li>") == 1
+
+
 def test_filters_work_as_a_plain_get_form(december: TestClient) -> None:  # noqa: F811
     e = add_edition(december, "Onrus Gallery Open Day", "2026")
     post_claim(december, e, "overstrand", start="2026-12-22")

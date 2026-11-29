@@ -5,7 +5,7 @@ from railway_sdk import define_railway, github, preserve, project, service, volu
 PARTIAL = "api"
 @define_railway
 def main(ctx=None):
-    data = volume("api-data", region="sfo")
+    data = volume("api-data", region="sfo", sizeMB=5000)
     api = service(
         "api",
         source=github("Adrian-beep-boop/magic-safari-event-feed"),
