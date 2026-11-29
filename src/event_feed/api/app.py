@@ -191,6 +191,26 @@ class ClaimOut(BaseModel):
     edition_id: str = Field(description="The edition the claim is about.")
 
 
+class CurrentClaim(BaseModel):
+    edition_id: str = Field(description="Edition the listing is linked to. Post to it again.")
+    source_key: str = Field(description="Identifies the listing. Reuse it exactly when posting.")
+    source_url: str | None = Field(description="Page the claim was read from.")
+    ticket_url: str | None = Field(description="Where to buy tickets.")
+    title: str = Field(description="The listing's title, as posted.")
+    venue: str | None = Field(description="Venue name.")
+    town: str | None = Field(description="Overstrand town.")
+    start: str | None = Field(description="First day. Null when precision is 'none'.")
+    end: str | None = Field(
+        description="Last day. Null means start day only, or open-ended for a repeat."
+    )
+    precision: str = Field(description="'day', 'month' or 'none'.")
+    repeat: str | None = Field(description="'weekly:SAT' or 'monthly:1st-FRI', or null.")
+    when_text: str | None = Field(description="The source's own date wording.")
+    estimated: bool = Field(description="True if based only on earlier years.")
+    cancelled: bool = Field(description="True if the source says it is off.")
+    last_seen_at: str = Field(description="When this claim was last seen (UTC).")
+
+
 class When(BaseModel):
     start: str | None = Field(
         description="First day (YYYY-MM-DD). For month precision, the 1st of the first month. "
@@ -366,6 +386,16 @@ def post_claim(body: ClaimIn, response: Response) -> ClaimOut:
     if result == "unchanged":
         response.status_code = 200
     return ClaimOut(result=result, claim_id=claim_id, edition_id=body.edition_id)
+
+
+@app.get("/claims")
+def get_claims(
+    source: Annotated[Source, Query(description="Source id.")],
+) -> list[CurrentClaim]:
+    """One source's current claims, by source_key. Compare a new extraction with these
+    before posting."""
+    with closing(db.connect()) as conn:
+        return [CurrentClaim(**claim) for claim in db.source_claims(conn, source)]
 
 
 def feed(
