@@ -169,6 +169,67 @@ The build and first runs used the Claude subscription, so the marginal cost was 
 
 A weekly production run on the API would cost about $1–2, nearly all of it the orchestrator. Haiku 5.5 is priced at $0.10 / $0.50 per MTok; prompts over 100k tokens cost 5×, so we send one page per call. Haiku extraction and classification together come to about 1–2¢. JSON-LD sources need no extraction at all. Jev (TypeSafe's classifier) was considered and rejected: it only labels, and the hard part is extraction.
 
+## What we learned building it
+
+The build ran in three PRs: the core API (PR 1), the planner page and Railway deploy (PR 2), and the agents (PR 3). Each step was written test-first. Details are in [tracer checks](research/tracer-checks.md) and the git history.
+
+### The runs
+
+Both runs went against the live API on Railway, with the orchestrator in the session model and the extractors on Haiku.
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| `new` / `changed` / `unchanged` | TODO(run numbers) | TODO(run numbers) |
+| Claims per source (seed, quicket, ticketbee, overstrand, allevents) | TODO(run numbers) | TODO(run numbers) |
+| Events and editions created | TODO(run numbers) | TODO(run numbers) |
+| Measured cost | TODO(run numbers) | TODO(run numbers) |
+
+TODO(run numbers): what run 2 showed about Overstrand PDF venue drift (how many claims came back `changed` only because the venue was worded differently).
+
+### Spec decisions made during the build
+
+The spec left these open. Each is now a rule, recorded above where it applies.
+
+- A null `end` means a single day. It means open-ended only on a repeat.
+- The server derives ids as slugs from the name and label. Clients never choose them.
+- Dated beats dateless between estimated claims too, not only between confirmed ones.
+- When the ticket link falls back to another claim and two sources tie on rank, the one with the latest `last_seen_at` wins.
+- `tags` matches an edition if its event has any of them. No `tags` means no filter.
+- Timestamps keep microseconds (a Greptile finding, below).
+- The feed loads every current claim and derives in Python. That is fine at this size (see Scale).
+
+### Source facts found in tracer checks
+
+Each was checked against the live source before code relied on it.
+
+- **Quicket's JSON-LD times are UTC; its pages show South African time.** An event at 00:00 SAST is stored as 22:00 the day before. The rule: convert to Africa/Johannesburg, and treat 00:00 local as a date-only entry. That is why Sonnet Nationals is 27–30 Dec, not 26–29.
+- **The Overstrand weekly diary never changes its URL.** A key of URL + title would link next year's event to this year's edition. So its `source_key` also carries the start year.
+- **AllEvents shows only 25 of about 45 events** through the agent's web fetch. The month pages reach the rest but drop end dates. The user accepted the gap.
+- **The agent's web fetch caches each URL for 15 minutes.** Two runs within 15 minutes read the same copy of a page, so a rerun to check stability must wait, or it tests nothing.
+
+### What Haiku got wrong, and how the runbooks handle it
+
+- **It summarised instead of listing every row.** One diary fetch returned 14 rows and renamed an event. The runbook now asks the web fetch for the page verbatim, every row.
+- **It mistyped URLs inside keys** (`top-training-…` for the diary). The runbook says to copy `source_url` exactly into the key and check the keys.
+- **It dropped or kept the wrong events.** It once kept Parkrun and a generic "Markets" line, and dropped a real event in 2 of 6 runs. The runbooks now name what to drop; the dropped event was kept in both final runs.
+- **`when_text` drifted between runs.** It was reworded every time, so every claim would look `changed`. It is now null for the page sources, and quotes, dashes and towns follow fixed rules. Diary and AllEvents output now repeats exactly.
+- **PDF venues still drift** on a few claims ("Wimpy" vs "Wimpy Gansbaai"). The user chose to keep the venue rather than drop it. Run 2 measures what that costs in false changes.
+
+### Greptile findings and fixes
+
+PR 1, core API (5):
+- `changed_since` could miss a write in the same second as the cursor. Timestamps now keep microseconds.
+- Two agents creating the same event or edition at once got a 500. It is now a 409.
+- An edition id already used by another event's edition pointed at that edition. It is now refused, asking for a different label.
+- Event search folded case in SQLite, which misses accented names. It now folds case in Python.
+- Repeat expansion crashed on far-future windows. It now stops at the last valid date.
+
+PR 2, planner page (4):
+- A malformed or host-less scraped URL crashed the page. It now shows as plain text.
+- A very long window made a huge day view. The day view is capped at 92 days; longer windows show the list.
+- A month range across a year showed one year. It now shows both.
+- The day loop could step past 9999-12-31. It now stops there.
+
 ## Open decisions
 
 - **Crowds and disruption.** Out of scope for v1.
