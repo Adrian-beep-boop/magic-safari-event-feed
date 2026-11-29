@@ -34,7 +34,7 @@ No classes or repository layer unless a step needs them. `derive.py` is tested w
 - **`derive.py`'s public function** takes an edition's current claims, `from`, `to` (either may be `None`) and `today`, and returns what the planner sees, or `None` if the edition is outside the window. `today` is always passed in, never read from the clock.
 - **Source ranks** are a constant in `derive.py`. The schema's `CHECK (source IN …)` list must match it.
 - **`content_hash`** is computed by the server in `db.py`, from every field the source states (`source_url`, `ticket_url`, `title`, `venue`, `town`, `start`, `end`, `precision`, `repeat`, `when_text`, `estimated`, `cancelled`). Clients never send it.
-- **Timestamps** (`first_seen_at`, `last_seen_at`, `superseded_at`, run times) are set by the server. `db.py` functions that stamp them take `now` as a parameter so tests can control time.
+- **Timestamps** (`first_seen_at`, `last_seen_at`, `superseded_at`, run times) are set by the server, to the microsecond. `db.py` functions that stamp them take `now` as a parameter so tests can control time.
 
 ### Decisions on points the spec left open
 
@@ -171,7 +171,7 @@ A weekly production run on the API would cost about $1–2, nearly all of it the
 
 ## What we learned building it
 
-The build ran in three PRs: the core API (PR 1), the planner page and Railway deploy (PR 2), and the agents (PR 3). Each step was written test-first. Details are in [tracer checks](research/tracer-checks.md) and the git history.
+The build ran in three PRs: the core API (PR 1), the planner page and Railway deploy (PR 2), and the agents (PR 3). Each code step was written test-first, a failing test before the fix. Details are in [tracer checks](research/tracer-checks.md) and the git history.
 
 ### The runs
 
@@ -192,7 +192,7 @@ The spec left these open. Each is now a rule, recorded above where it applies.
 
 - A null `end` means a single day. It means open-ended only on a repeat.
 - The server derives ids as slugs from the name and label. Clients never choose them.
-- Dated beats dateless between estimated claims too, not only between confirmed ones.
+- Dated beats dateless between estimated claims too, not only between non-estimated ones.
 - When the ticket link falls back to another claim and two sources tie on rank, the one with the latest `last_seen_at` wins.
 - `tags` matches an edition if its event has any of them. No `tags` means no filter.
 - Timestamps keep microseconds (a Greptile finding, below).
@@ -202,16 +202,16 @@ The spec left these open. Each is now a rule, recorded above where it applies.
 
 Each was checked against the live source before code relied on it.
 
-- **Quicket's JSON-LD times are UTC; its pages show South African time.** An event at 00:00 SAST is stored as 22:00 the day before. The rule: convert to Africa/Johannesburg, and treat 00:00 local as a date-only entry. That is why Sonnet Nationals is 27–30 Dec, not 26–29.
+- **Quicket's JSON-LD times are UTC; its pages show South African time.** An event at 00:00 SAST appears in Quicket's JSON-LD as 22:00Z the day before. The rule: convert to Africa/Johannesburg, and treat 00:00 local as a date-only entry. That is why Sonnet Nationals is 27–30 Dec, not 26–29.
 - **The Overstrand weekly diary never changes its URL.** A key of URL + title would link next year's event to this year's edition. So its `source_key` also carries the start year.
 - **AllEvents shows only 25 of about 45 events** through the agent's web fetch. The month pages reach the rest but drop end dates. The user accepted the gap.
-- **The agent's web fetch caches each URL for 15 minutes.** Two runs within 15 minutes read the same copy of a page, so a rerun to check stability must wait, or it tests nothing.
+- **The agent's web fetch caches each URL for 15 minutes.** A rerun inside 15 minutes reads the same copy of each page. It still tests extraction and the idempotent write, but it cannot see updates at the source.
 
 ### What Haiku got wrong, and how the runbooks handle it
 
 - **It summarised instead of listing every row.** One diary fetch returned 14 rows and renamed an event. The runbook now asks the web fetch for the page verbatim, every row.
 - **It mistyped URLs inside keys** (`top-training-…` for the diary). The runbook says to copy `source_url` exactly into the key and check the keys.
-- **It dropped or kept the wrong events.** It once kept Parkrun and a generic "Markets" line, and dropped a real event in 2 of 6 runs. The runbooks now name what to drop; the dropped event was kept in both final runs.
+- **It dropped or kept the wrong events.** It once kept Parkrun and a generic "Markets" line, and dropped a real event (Ertjiesvlei Plaaskuier) in 2 of 6 AllEvents runs. The runbooks now name what to drop. The dropped event was kept in both final runs, though no rule targets it.
 - **`when_text` drifted between runs.** It was reworded every time, so every claim would look `changed`. It is now null for the page sources, and quotes, dashes and towns follow fixed rules. Diary and AllEvents output now repeats exactly.
 - **PDF venues still drift** on a few claims ("Wimpy" vs "Wimpy Gansbaai"). The user chose to keep the venue rather than drop it. Run 2 measures what that costs in false changes.
 
@@ -221,7 +221,7 @@ PR 1, core API (5):
 - `changed_since` could miss a write in the same second as the cursor. Timestamps now keep microseconds.
 - Two agents creating the same event or edition at once got a 500. It is now a 409.
 - An edition id already used by another event's edition pointed at that edition. It is now refused, asking for a different label.
-- Event search folded case in SQLite, which misses accented names. It now folds case in Python.
+- Event search missed accented names, because SQLite folds case for ASCII only. It now folds case in Python.
 - Repeat expansion crashed on far-future windows. It now stops at the last valid date.
 
 PR 2, planner page (4):
