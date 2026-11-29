@@ -75,8 +75,9 @@ def _entry(item: dict) -> str:
     )
     source = _link(item["source_url"]) or escape(item["source"])
     checked = item["last_checked"][:16].replace("T", " ")
+    tags = "".join(f'<span class="tag">{escape(t)}</span>' for t in item["event_tags"])
     return f"""<div><h3>{escape(item["event_name"])}</h3> <span class="badge {status}">{status}</span>
-  <div class="muted">{escape(shown)}</div>{more}</div>
+  <div class="muted">{escape(shown)}</div>{tags}{more}</div>
 <div class="side"><span>{tickets}</span><span>Source: {source}</span><span>Checked {checked} UTC</span></div>"""
 
 
@@ -249,6 +250,8 @@ button { font: var(--label); background: var(--color-primary); color: #fff; bord
 .badge.estimated { background: var(--color-sand-tint); color: var(--color-body-text); border-color: var(--color-divider-tint); }
 .badge.cancelled { color: var(--color-error-text); border-color: var(--color-error-text); }
 .cancelled h3 { text-decoration: line-through; text-decoration-color: var(--color-error-text); }
+.tag { display: inline-block; font-size: 12px; color: var(--color-body-text); border: var(--line);
+  padding: 1px 8px; margin: 6px 6px 0 0; }
 details { font-size: 13px; margin-top: 6px; }
 .list { list-style: none; margin: 0 0 80px; padding: 0; border-top: var(--line); }
 .row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 250px; gap: 20px; padding: 20px 0;
