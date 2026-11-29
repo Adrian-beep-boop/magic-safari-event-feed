@@ -44,14 +44,31 @@ def test_claim_text_is_escaped_and_only_web_links_are_links(run: TestClient) -> 
         source_url="javascript:alert(2)",
         ticket_url="javascript:alert(3)",
     )
-    post_claim(run, e, "allevents", start="2026-12-22", when_text="<b>22 Dec</b>")
+    post_claim(
+        run, e, "allevents", start="2026-12-22", repeat="weekly:TUE", when_text="<b>Tuesdays</b>"
+    )
 
     html = page(run, **DEC_TRIP)
 
     assert "&lt;script&gt;alert(1)&lt;/script&gt; Fair" in html
     assert "<script>alert(1)" not in html
     assert "javascript:" not in html
-    assert "&lt;b&gt;22 Dec&lt;/b&gt;" in html
+    assert "&lt;b&gt;Tuesdays&lt;/b&gt;" in html
+
+
+def test_other_sources_show_only_what_differs_from_the_winner(run: TestClient) -> None:  # noqa: F811
+    e = add_edition(run, "Harold Porter Art Exhibition", "2026")
+    dates = {"start": "2026-12-21", "end": "2026-12-25"}
+    for key in ("diary", "pdf"):
+        post_claim(run, e, "overstrand", source_key=key, **dates)
+
+    assert "other source" not in page(run, **DEC_TRIP)
+
+    post_claim(run, e, "allevents", start="2026-12-22", end="2026-12-24")
+    html = page(run, **DEC_TRIP)
+
+    assert "<summary>1 other source</summary>" in html
+    assert "says Tue 22 Dec – Thu 24 Dec 2026</li>" in html
 
 
 def test_filters_work_as_a_plain_get_form(december: TestClient) -> None:  # noqa: F811
