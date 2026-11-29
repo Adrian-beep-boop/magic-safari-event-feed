@@ -13,6 +13,7 @@ def test_every_endpoint_is_documented() -> None:
         ("/events", "get"),
         ("/events", "post"),
         ("/events/{event_id}/editions", "post"),
+        ("/claims", "get"),
         ("/claims", "post"),
         ("/runs", "post"),
         ("/runs/{run_id}", "patch"),

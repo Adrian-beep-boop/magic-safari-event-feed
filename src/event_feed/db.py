@@ -264,6 +264,15 @@ def current_claims(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in conn.execute("SELECT * FROM claim WHERE superseded_at IS NULL")]
 
 
+def source_claims(conn: sqlite3.Connection, source: str) -> list[dict[str, Any]]:
+    """One source's current claims, by source_key."""
+    rows = conn.execute(
+        "SELECT * FROM claim WHERE source = ? AND superseded_at IS NULL ORDER BY source_key",
+        (source,),
+    )
+    return [dict(row) for row in rows]
+
+
 def search_events(conn: sqlite3.Connection, q: str = "") -> list[dict[str, Any]]:
     """Events whose name contains `q`, ignoring case, by name.
 
