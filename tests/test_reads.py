@@ -179,6 +179,13 @@ def test_today_comes_from_the_server_clock(december: TestClient, clock) -> None:
     assert "sonnet-nationals-2026" not in by_id(feed(december))
 
 
+def test_today_is_the_date_in_hermanus(december: TestClient, clock) -> None:
+    e = add_edition(december, "Year End Concert", "2026")
+    post_claim(december, e, "seed", start="2026-12-30")
+    clock("2026-12-30T22:30:00.000000Z")  # 00:30 on 31 Dec SAST
+    assert e not in by_id(feed(december))
+
+
 # Check 10: dates win, and a cancellation shows
 
 
