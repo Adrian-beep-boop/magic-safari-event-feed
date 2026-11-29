@@ -105,6 +105,7 @@ The contract is the OpenAPI document at `/docs`. Writes need `Authorization: Bea
 | `GET /events?q=` | Search by name, used for matching |
 | `POST /events` · `POST /events/{id}/editions` | Create an event or an edition |
 | `POST /claims` | Idempotent claim write (above) |
+| `GET /claims?source=` | Current claims of one source, so agents can compare a new extraction before posting |
 | `POST /runs` · `PATCH /runs/{id}` | Open and close a run |
 | `GET /` | Planner page: trip dates, tag and "changed since" filters, and a ticket link on each row. Style: [`ui-style.md`](ui-style.md) |
 | `GET /health` | Railway health check |
