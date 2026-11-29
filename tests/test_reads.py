@@ -296,3 +296,52 @@ def test_no_tags_param_means_no_tag_filter(december: TestClient) -> None:
     untagged = by_id(feed(december))[e]
     assert untagged["event_tags"] == []
     assert e not in by_id(feed(december, tags=["music"]))
+
+
+# Current claims of one source
+
+
+def test_current_claims_of_one_source(run: TestClient) -> None:
+    market = add_edition(run, "Country Market", "ongoing")
+    gems = add_edition(run, "Wine Festival", "2026")
+    post_claim(run, gems, "quicket", source_key="b", start="2026-12-19")
+    post_claim(run, gems, "quicket", source_key="b", start="2026-12-20")  # supersedes
+    post_claim(run, market, "quicket", source_key="a", precision="none")
+    post_claim(run, gems, "ticketbee", start="2026-12-20")
+    del run.headers["Authorization"]  # Reads are open.
+
+    response = run.get("/claims", params={"source": "quicket"})
+    assert response.status_code == 200
+    same = {
+        "ticket_url": None,
+        "venue": None,
+        "town": None,
+        "end": None,
+        "repeat": None,
+        "when_text": None,
+        "estimated": False,
+        "cancelled": False,
+        "last_seen_at": "2026-11-28T10:00:00.000000Z",
+    }
+    assert response.json() == [
+        same
+        | {
+            "edition_id": "country-market-ongoing",
+            "source_key": "a",
+            "source_url": "https://quicket.example/country-market-ongoing",
+            "title": "country-market-ongoing",
+            "start": None,
+            "precision": "none",
+        },
+        same
+        | {
+            "edition_id": "wine-festival-2026",
+            "source_key": "b",
+            "source_url": "https://quicket.example/wine-festival-2026",
+            "title": "wine-festival-2026",
+            "start": "2026-12-20",
+            "precision": "day",
+        },
+    ]
+    assert run.get("/claims", params={"source": "nowhere"}).status_code == 422
+    assert run.get("/claims").status_code == 422
