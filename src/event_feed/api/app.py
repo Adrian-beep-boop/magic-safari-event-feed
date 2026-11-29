@@ -7,14 +7,16 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, closing
-from datetime import UTC, date, datetime
-from typing import Annotated, Literal, Self
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Annotated, Literal, Self, get_args
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
 
 from event_feed import db
+from event_feed.api import page
 from event_feed.derive import ORDINALS, SOURCE_RANKS, WEEKDAYS, derive_edition, sort_key
 
 
@@ -376,7 +378,9 @@ def feed(
 
     `tags` matches any. Today comes from `now()`. `GET /editions` and `GET /` both call this.
     """
-    today = date.fromisoformat(now()[:10])
+    # South Africa has been UTC+2 with no DST since 1944, so no tzdata is needed.
+    sast = timezone(timedelta(hours=2), "SAST")
+    today = datetime.fromisoformat(now()).astimezone(sast).date()
     since = None
     if changed_since:
         if changed_since.tzinfo is None:
@@ -439,6 +443,29 @@ def search_events(
     with closing(db.connect()) as conn:
         events = db.search_events(conn, q)
     return [EventMatch(**e | {"tags": json.loads(e["tags"])}) for e in events]
+
+
+def _form_date(value: str) -> date | None:
+    """A date from a plain GET form, where an empty field arrives as ''."""
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        raise HTTPException(422, f"{value!r} is not a date (YYYY-MM-DD)") from None
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def planner(
+    from_: Annotated[str, Query(alias="from")] = "",
+    to: str = "",
+    tags: Annotated[list[Tag] | None, Query()] = None,
+    changed_since: str = "",
+    view: str = "list",
+) -> str:
+    """The planner page: the feed as HTML, with the same filters as `GET /editions`."""
+    trip_from, trip_to, since = _form_date(from_), _form_date(to), _form_date(changed_since)
+    since_time = datetime.combine(since, time(), UTC) if since else None
+    items = feed(trip_from, trip_to, tags or (), since_time)
+    return page.render(items, trip_from, trip_to, tags or [], since, view, all_tags=get_args(Tag))
 
 
 app.include_router(writes)
