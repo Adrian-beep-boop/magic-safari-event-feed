@@ -199,6 +199,27 @@ Run 2 started about 16 minutes after run 1's fetches, so every page was read fre
 
 So the deterministic sources are stable, and the WebFetch + Haiku sources are not: their fields drift and rows go missing.
 
+**The fix: the orchestrator checks Haiku (`orchestrator-v3`).** Before posting, a review step compares each WebFetch source's output with `GET /claims?source=` and the page itself:
+- **A field differs:** if the page still shows the old value, post the current claim, and it stays unchanged. Only a value the page now shows becomes a `changed` claim.
+- **A current claim is missing:** if the listing is still on the page, re-dispatch the extractor once; if it is still missing, write the claim from the page.
+- **An output under half the expected size** counts as a failed call.
+
+The extractors also now copy title, venue and town exactly as printed.
+
+| | Run 3 (v3) | Run 4 (v3, no changes) |
+|---|---|---|
+| `new` / `changed` / `unchanged` | 0 / 6 / 75 | **0 / 0 / 81** |
+| Review corrections | 4 | 14 (10 missing PDF rows, 3 diary venues, 1 title) |
+| Re-dispatches | 0 | 1 (PDF) |
+| Wall clock | about 4 min | about 4 min |
+| Haiku tokens (extractors + page checks) | about 190k | about 200k |
+
+- **Run 3's 6 changes** are real, one-time venue changes from the stricter copying rule, each confirmed on the page.
+- **Check 4 holds in run 4:** nothing new, nothing changed, nothing missing, and `changed_since` set to run 4's start returns no editions.
+- **It holds because of the review step.** Without it, run 4 would have had 4 false changes and 10 missing PDF claims.
+- **The PDF extractor is the weak point.** It dropped the same 10 single-day rows in run 2, run 4 and run 4's re-dispatch. A follow-up is to have it extract text with `pdftotext -layout` before reading.
+- **Quicket, TicketBee and the seed** were identical across all four runs.
+
 **Wrong or doubtful listings after run 1:**
 - *Not traveller events, but posted:* first-aid training, a rugby TV screening, a mall late night, a business conference. No runbook rule filters them.
 - *Spans that are probably sessions:* Sip & Solve shows as one 19–30 Dec event, and The Gift Market as 11 Dec–3 Jan.
