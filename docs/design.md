@@ -179,12 +179,31 @@ Both runs went against the live API on Railway, with the orchestrator in the ses
 
 | | Run 1 | Run 2 |
 |---|---|---|
-| `new` / `changed` / `unchanged` | TODO(run numbers) | TODO(run numbers) |
-| Claims per source (seed, quicket, ticketbee, overstrand, allevents) | TODO(run numbers) | TODO(run numbers) |
-| Events and editions created | TODO(run numbers) | TODO(run numbers) |
-| Measured cost | TODO(run numbers) | TODO(run numbers) |
+| `new` / `changed` / `unchanged` | 81 / 0 / 0 | 0 / 3 / 67 |
+| Claims per source (seed, quicket, ticketbee, overstrand, allevents) | 5, 23, 1, 29, 23 | 5, 23, 1, 18, 23 |
+| Events and editions created | 61 / 61 | 0 / 0 |
+| Wall clock | about 6 min | about 3 min |
+| Haiku tokens (extractors and classify) | about 151k | about 115k |
+| Measured cost | about 2–3¢ of Haiku, plus the orchestrator's session-model tokens, which dominate and weren't metered | same |
 
-TODO(run numbers): what run 2 showed about Overstrand PDF venue drift (how many claims came back `changed` only because the venue was worded differently).
+Run 2 started about 16 minutes after run 1's fetches, so every page was read fresh, not from the WebFetch cache.
+
+**Checks on real data.** Checks 1, 2 and 5 pass. Check 1's December window returns 15 editions, including Hidden Gems (20 Dec), Sonnet Nationals (27–30 Dec), the Wild Whale Festival (28 Dec–1 Jan) and the Country Market (26 Dec), and leaves out whale season. **Check 4 fails.**
+- **Seed, Quicket and TicketBee were identical across both runs** (29 of 29 unchanged).
+- **3 claims came back `changed` without any change at the source:**
+  - one PDF venue ("Various Venues accross" became "… accross Kleinmond"), the venue drift the user chose to accept;
+  - one AllEvents `town` (null, then "Stanford");
+  - one AllEvents title that lost a trailing full stop.
+- **11 claims were not extracted at all.** The PDF returned 4 rows instead of 14 (it kept only the multi-day rows), and the diary dropped one row. Missing claims add no rows. They stay current with an old `last_seen_at`, so a planner can't tell a listing that left the page from one the extractor missed.
+
+So the deterministic sources are stable, and the WebFetch + Haiku sources are not: their fields drift and rows go missing.
+
+**Wrong or doubtful listings after run 1:**
+- *Not traveller events, but posted:* first-aid training, a rugby TV screening, a mall late night, a business conference. No runbook rule filters them.
+- *Spans that are probably sessions:* Sip & Solve shows as one 19–30 Dec event, and The Gift Market as 11 Dec–3 Jan.
+- *Possible duplicate:* Hermanus Solstice "Secret Sunset" (Quicket) and "Secret Sunrise" (AllEvents), both on 21 Dec at Grotto Beach. Kept apart under "when in doubt, create".
+- *Truncated PDF venues* ("Various Venues accross"), and *AllEvents `town` left null* where the place is plain.
+- *Tags:* 16 of 61 events got no tag, and Grip Gymnastics and Dance Concert got only `music`.
 
 ### Spec decisions made during the build
 
